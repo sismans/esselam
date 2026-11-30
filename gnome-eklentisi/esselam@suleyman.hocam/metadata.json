@@ -1,0 +1,7 @@
+{
+  "uuid": "esselam@suleyman.hocam",
+  "name": "Esselam Pencere Yardımcısı",
+  "description": "Esselam sesli asistanının pencereleri öne getirmesine, küçültüp büyütmesine izin verir. Yalnızca kendi oturumunuzda, yalnızca Esselam'ın kullandığı küçük bir D-Bus arayüzü açar.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/"
+}
