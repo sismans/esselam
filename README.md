@@ -1,0 +1,167 @@
+<p align="center"><img src="simgeler/esselam-256.png" width="160" alt="Esselam simgesi"></p>
+
+# Esselam — Pardus için Türkçe sesli asistan
+
+> **Bu program Süleyman ŞİŞMAN tarafından insanlık yararına, Pardus için oluşturulmuştur.**
+
+Esselam; Pardus (GNOME) için hafif, **internetsiz çalışan**, ücretsiz ve özgür bir Türkçe sesli asistandır.
+"**Esselam**" diye seslenmeniz yeter: uygulama ve site açar, oyunları açıp kapatır, takviminize toplantı yazar,
+alarm ve hatırlatma kurar, namaz vakitlerini, hava durumunu, döviz ve altın fiyatını söyler, hesap yapar,
+YouTube'da kaldığınız videoyu bulur, pencereleri yönetir. Ekranda Selçuklu yıldızı biçiminde cam bir pencere olarak durur.
+
+- Sesiniz bilgisayardan dışarı gönderilmez; ses tanıma ve konuşma tamamen bilgisayarınızda yapılır.
+- Eski bilgisayarlarda da çalışacak şekilde hafiftir: kimse konuşmazken işlemciyi neredeyse hiç kullanmaz.
+- Yönetici (sudo) şifresi istemez.
+
+## Kurulum
+
+Terminali açıp şu iki satırı çalıştırın:
+
+```bash
+wget https://github.com/sismans/esselam/releases/latest/download/esselam-kurulum.sh
+bash esselam-kurulum.sh
+```
+
+Ya da [Sürümler (Releases)](https://github.com/sismans/esselam/releases/latest) sayfasından `esselam-kurulum.sh`
+dosyasını indirip çift tıklayın / terminalde `bash esselam-kurulum.sh` yazın.
+
+- Kurulum masaüstüne ve uygulamalar menüsüne Esselam kısayolu koyar.
+- Kurulumda kütüphaneler, ilk açılışta ses tanıma modelleri ve konuşma sesi (toplam yaklaşık 230 MB) internetten **bir kez** indirilir. Sonrasında internet gerekmez (hava, döviz, Vikipedi gibi bilgiler hariç).
+- Pencereleri yönetebilmesi için küçük bir GNOME eklentisi kurulur: **kurulumdan sonra bir kez oturumu kapatıp açın.**
+- Kaldırmak için: `bash esselam-kurulum.sh --kaldir`
+- Kaynak koddan kurmak için bu depoyu indirip `bash kur.sh`; tek dosyalık paketi üretmek için `bash paketle.sh` (çıktı: `dist/`).
+
+## İlk tanışma
+İlk açılışta Esselam kendini tanıtır ve **"Size nasıl hitap edeyim?"** diye sorar.
+Adınızı söyleyin. Ardından "Bey mi, Hanım mı, yoksa sadece adınız mı?" diye sorar.
+Sesle anlaşılmazsa cama dokunup adınızı yazabilirsiniz. Hitap şekli sonradan Ayarlar'dan değiştirilebilir.
+
+## Kullanım
+Esselam sadece **"Esselam"** diye başlayan cümleleri dinler. Diğer konuşmaları yok sayar, ekrana da yazmaz.
+
+| Ne yaparsınız | Ne olur |
+|---|---|
+| "**Esselam**" deyip durmak | "Aleykümselam, buyurun" der ve sonraki cümlenizi bekler |
+| "**Esselam, …**" deyip devam etmek | Komutu hemen yapar |
+| Cama dokunmak | Cam kırılır, birleşir ve asistan dinlemeye başlar |
+| Camı sürüklemek | Yıldız ekranda taşınır |
+
+### Örnek komutlar
+- "Esselam, Google'a gir, sonra YouTube'a gir" (art arda komutlar)
+- "Esselam, Minecraft'ı aç" / "Minecraft oynayalım" / "oyunlara gir": kurulu uygulamalar adıyla, açıklamasıyla
+  ("Minecraft Başlatıcı" → TLauncher) ve söylenişiyle ("ti lançır") bulunur
+- "Esselam, açık oyunu kapat" / "oyundan çık" / "PlayStation 3 emülatöründen çık" / "Chrome'u kapat":
+  oyun ve emülatörler (RPCS3, PCSX2, DuckStation, Ryujinx, Xenia, RetroArch, Minecraft, Wine oyunları…)
+  önce nazikçe, 5 saniyede kapanmazsa zorla kapatılır; uygulamaların pencereleri nazikçe kapatılır
+- "Esselam, Abdülhamit'te kaldığımız yerden devam et": tarayıcı geçmişinizdeki son Abdülhamit videosunu açar
+- "Esselam, bu bilgisayarı on dakika içinde kapat" / "…yarım saat sonra yeniden başlat"
+- "Esselam, iptal et": kurulu kapatmayı iptal eder
+- "Esselam, bilgisayarı kapat": önce "Emin misiniz?" diye sorar, "evet" derseniz kapatır
+- "Esselam, nasılsın", "…saat kaç", "…sesi kıs", "…hesap makinesini aç"
+- "Esselam, YouTube'da … aç", "…Google'da … ara"
+- Siteler: "Esselam, Instagram'a gir", "…WhatsApp'ı aç", "…Facebook'u aç", "…e-Devlet'i aç",
+  "…maillerimi aç", "…haberleri aç", "…haritayı aç" (ayrıca X/Twitter, TikTok, Spotify, Netflix, Telegram,
+  LinkedIn, Vikipedi, Google Çeviri, EBA)
+
+### Ajanda, alarm, hatırlatma
+Esselam, Pardus'un kendi **Takvim** uygulamasını kullanır. Kaydettikleri Takvim'de görünür; Takvim'e
+eklenenleri de okur. Bilgisayara Google hesabı eklenirse (Ayarlar → Çevrimiçi Hesaplar → Google,
+Takvim açık) kayıtlar o takvime yazılır ve telefonla eşitlenir.
+
+| Söyleyin | Ne olur |
+|---|---|
+| "Esselam, bugün ne işim var?" / "…bu hafta…" / "…yarın toplantım var mı?" / "…haftaya ne işim var?" | Takvimdekileri okur |
+| "Esselam, haftaya salı saat üçte Ahmet Bey'le toplantım var" | Takvime kaydeder, 15 dakika önce hatırlatır |
+| "Esselam, yarın saat onda doktor randevumu kaydet" | Takvime kaydeder |
+| "Esselam, geri al" | Az önceki kaydı siler |
+| "Esselam, üç saat sonra alarm kur" / "…yarın sabah yedide beni uyandır" | Alarm kurar |
+| "Esselam, yirmi dakika sonra çayı hatırlat" / "…yarın akşam altıda annemi aramayı hatırlat" | Zamanı gelince bildirim, zil ve sesli hatırlatma |
+| "Esselam, alarm var mı?" / "…alarmları iptal et" | Alarmları söyler / iptal eder |
+
+Alarmlar Esselam kapalıyken de çalar. Bilgisayar yeniden başlarsa Esselam açıldığında alarmları yeniden kurar.
+Anlaşılan zaman ifadeleri: bugün, yarın, yarından sonra, haftaya, haftaya salı, cuma günü, ayın beşinde,
+12 aralıkta, saat üçte, on dört otuzda, yedi buçukta, dokuzu çeyrek geçe, sabah / öğleden sonra / akşam / gece,
+yarım saat sonra, bir buçuk saat sonra, iki gün sonra.
+
+### Pencereler
+"Esselam, Chrome'u öne getir" / "…Chrome penceresini aktif pencere yap" / "…YouTube'a geç" / "…terminali aktifleştir" /
+"…pencereyi büyüt" / "…pencereyi küçült". "Chrome'u aç" dendiğinde Chrome zaten açıksa yeni pencere açmaz, öne getirir.
+Wayland'de başka bir uygulamanın penceresini yalnızca GNOME öne getirebildiği için kurulum küçük bir GNOME eklentisi
+(`gnome-eklentisi/esselam@suleyman.hocam`) kurar. **İlk kurulumdan sonra bir kez oturumu kapatıp açın.**
+
+### Günlük yardım
+| Söyleyin | Ne olur | İnternet |
+|---|---|---|
+| "Esselam, şehrim Ankara" | Şehrinizi kaydeder (bir kez) | bir kez |
+| "…hava nasıl?", "…yarın hava nasıl?", "…yağmur yağacak mı?" | Hava durumunu söyler | gerekir |
+| "…namaz vakitleri", "…öğle ezanı ne zaman?", "…iftara ne kadar var?", "…yarın imsak kaçta?" | Diyanet yöntemiyle hesaplar | gerekmez |
+| "…dolar kaç lira?", "…yüz euro kaç lira?" | Döviz kuru | gerekir |
+| "…yirmi üç çarpı on dört kaç?", "…iki yüzün yüzde on beşi" | Hesap yapar | gerekmez |
+| "…Mimar Sinan kimdir?", "…fotosentez nedir?" | Vikipedi'den kısa bilgi okur | gerekir |
+| "…durdur", "…devam et", "…sonraki şarkı" | Çalan müziği / YouTube videosunu kontrol eder | gerekmez |
+| "…şarjım kaç?", "…ekran görüntüsü al" | Pil durumu, ekran görüntüsü (Resimler'e) | gerekmez |
+| "…karanlık moda geç", "…gece ışığını aç", "…parlaklığı azalt" | Görünüm ayarları | gerekmez |
+| "…wifi kapat", "…bluetooth aç" | Kablosuz bağlantılar | gerekmez |
+| "…indirilenler klasörünü aç", "…belgelerimi aç" | Klasör açar | gerekmez |
+| "…not al yarın ekmek alınacak", "…notlarımı oku" | Belgeler/Esselam Notları.txt | gerekmez |
+| "…beş dakikalık zamanlayıcı kur" | Geri sayım | gerekmez |
+| "…günaydın" | Tarih, bugünkü işler, hava özeti | hava için |
+| "…bir atasözü söyle", "…bilgisayarı uyut" | | gerekmez |
+
+### Simge
+Simge `simge_tasarim.py` ile çizilir; kurulan simge `simgeler/esselam-*.png` dosyalarıdır.
+
+### Yıldızın köşeleri (saat yönünde, en üstten başlayarak)
+🎤 Dinle · 1. kısayol (e-Devlet) · 2. kısayol (Millet Kütüphanesi) · 3. kısayol (Diyanet) · ✕ Kapat · – Küçült · ⚙ Ayarlar · ⓘ Hakkında
+
+Üç kısayol düğmesi **Ayarlar → Kısayol tuşları** bölümünden değiştirilebilir: hazır listeden (YouTube, Google,
+WhatsApp Web, Gmail, EBA, Vikipedi, Hesap Makinesi…) seçin, **bilgisayardaki herhangi bir uygulamayı** seçin
+ya da kendi sitenizin adresini yazın. Düğmenin **simgesi** de değiştirilebilir: hazır çizimler (cami, kitap,
+oyun kolu, müzik, mektup, ev, gazete, kalp…), **Otomatik** (sitenin ya da uygulamanın kendi simgesi; site
+simgesi yalnız ayar kaydedilirken o siteden bir kez indirilir) ya da kendi resim dosyanız.
+
+### Ayarlar
+- Bilgisayar açılınca başla
+- Sesli cevap ver
+- **Ses**: iki erkek sesi var: **Fahrettin** (varsayılan) ve **Eren**. Dokununca diğer sese geçer ve örnek bir cümle okur. Eren ilk seçildiğinde yaklaşık 60 MB indirilir.
+- Hitap şekli
+- Kısayol tuşları
+
+## Eski bilgisayarlar için
+- Kimse konuşmazken Esselam sesi yazıya çevirmez, yalnızca ses seviyesine bakar; işlemciyi neredeyse hiç kullanmaz.
+- Konuşma duyunca çalışır, cümle bitince yine durur.
+- Konuşma sesi 5 dakika kullanılmazsa bellekten atılır, gerektiğinde yeniden yüklenir.
+- Kurulum yaklaşık 76 MB kütüphane, 37 MB ses tanıma modeli, 57 MB Whisper modeli ve 63 MB konuşma sesinden oluşur.
+
+## Gelişmiş anlama
+Esselam iki aşamada dinler:
+1. Küçük ses modeli (Vosk) sürekli ama yalnızca biri konuşurken çalışır ve "Esselam" sözünü bekler.
+2. "Esselam" denince cümle bir de Whisper (whisper.cpp, base, ~57 MB) ile çözülür (~1 saniye).
+   Whisper'ın duyduğu kelimeler gerçek Türkçe kelimelerse ona, değilse küçük modelin duyduğuna güvenilir;
+   biri anlaşılamazsa diğeri denenir. Bilinen kısa komutlarda ("masaüstünü getir") küçük model önceliklidir.
+
+Ayarlar → Gelişmiş anlama ile kapatılabilir (çok eski bilgisayarlarda).
+Ayrıca Esselam yorum yapar: YouTube'da daha önce izlediğiniz bir şey söylenirse (ör. "Abdülhamit")
+aramak yerine geçmişinizdeki son videoyu açar; aramak için "ara" demeniz yeterli.
+
+## Akıllı mod (isteğe bağlı)
+Bilgisayarda [Ollama](https://ollama.com) kuruluysa ve bir model indirilmişse, asistanın anlamadığı sorular bu yerel yapay zekâya sorulur.
+
+## Parçalar
+| Dosya | Görevi |
+|---|---|
+| `esselam.py` | Ana program, tanışma, onay soruları |
+| `yildiz.py` | Selçuklu yıldızı cam arayüz, kırılma efekti, logo |
+| `ses.py` | "Esselam" ile uyanma, mikrofon dinleme (Vosk + Whisper), konuşma (Piper) |
+| `komutlar.py` | Söyleneni anlayıp işi yapan kısım; yeni komutlar ve siteler buraya eklenir |
+| `ajanda.py` | Takvim (Pardus Takvim), alarm, hatırlatma ve Türkçe zaman ifadeleri |
+| `yetenekler.py` | Hesap, hava, namaz vakitleri, döviz, Vikipedi, müzik kontrolü, sistem ayarları, notlar |
+| `simge_tasarim.py` | Simge tasarımları |
+| `ayarlar.py` | Ayarlar, ses seçenekleri, otomatik başlatma, model indirme |
+
+## Lisans
+Esselam, GNU Genel Kamu Lisansı sürüm 3 (GPL-3.0) ile yayımlanan özgür yazılımdır: kullanabilir, inceleyebilir,
+değiştirebilir ve paylaşabilirsiniz.
+
+Kullanılan özgür yazılımlar: Vosk ve Türkçe Vosk modeli (Apache 2.0), whisper.cpp ve Whisper modeli (MIT),
+Piper (GPL), GTK, Cairo.

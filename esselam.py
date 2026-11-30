@@ -1,0 +1,693 @@
+#!/usr/bin/env python3
+"""Esselam — Pardus için hafif, internetsiz, Türkçe sesli asistan.
+
+Süleyman Şişman tarafından insanlık yararına Pardus için hazırlanmıştır.
+
+Kullanım:
+  esselam.py                   uygulamayı aç
+  esselam.py --dene "metin"    mikrofon olmadan bir komutu dene (işi yapmaz, sadece cevabı yazar)
+  esselam.py --simge yol.png [boyut]   uygulama simgesini çiz
+  esselam.py --alarm "mesaj"   alarm çal (sistem zamanlayıcısı çağırır)
+"""
+import math
+import os
+import re
+import subprocess
+import sys
+import threading
+import wave
+from pathlib import Path
+
+KLASOR = Path(__file__).resolve().parent
+sys.path.insert(0, str(KLASOR))
+LIB = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "esselam" / "lib"
+if LIB.exists():
+    sys.path.insert(1, str(LIB))
+
+import ayarlar  # noqa: E402
+
+EVET = ("evet", "tamam", "olur", "kapat", "yap", "aynen", "doğru", "hı hı", "eyvallah")
+
+
+def cam_sesi_uret(yol):
+    """Kısa bir cam şıngırtısı üretir (dosya indirmeye gerek yok)."""
+    import random
+    hiz = 22050
+    n = int(hiz * 0.7)
+    ornekler = [0.0] * n
+    rng = random.Random(7)
+    for _ in range(14):
+        f = rng.uniform(2500, 7500)
+        bas = int(rng.uniform(0, 0.25) * hiz)
+        sonum = rng.uniform(12, 30)
+        genlik = rng.uniform(0.04, 0.12)
+        for i in range(bas, n):
+            t = (i - bas) / hiz
+            ornekler[i] += genlik * math.exp(-sonum * t) * math.sin(2 * math.pi * f * t)
+    for i in range(int(hiz * 0.04)):            # ilk çatlama
+        ornekler[i] += rng.uniform(-0.35, 0.35) * (1 - i / (hiz * 0.04))
+    with wave.open(str(yol), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(hiz)
+        w.writeframes(b"".join(int(max(-1, min(1, s)) * 32000).to_bytes(2, "little", signed=True)
+                               for s in ornekler))
+
+
+def ad_cikar(metin):
+    """'benim adım süleyman' / 'bana süleyman bey de' / 'süleyman' -> 'Süleyman' / 'Süleyman Bey'."""
+    import komutlar
+    m = komutlar.sadelestir(metin)
+    m = re.sub(r"\b(benim|adım|adıma|ismim|ben|bana|bence|diye|de|da|diyebilirsin|diyin|deyin|hitap|et|"
+               r"edebilirsin|edin|seslen|sesleniniz|lütfen|olsun|tamam|evet|hayır|merhaba|selam|es)\b", " ", m)
+    def buyut(k):  # Türkçe büyük harf: i -> İ, ı -> I
+        return ("İ" if k[0] == "i" else "I" if k[0] == "ı" else k[0].upper()) + k[1:]
+    return " ".join(buyut(k) for k in m.split()[:3])
+
+
+def calistir():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+
+    import komutlar
+    import yildiz
+    from ses import Dinleyici, Konusucu
+
+    class Asistan:
+        def __init__(self, uygulama):
+            self.uygulama = uygulama
+            self.ayar = ayarlar.yukle()
+            self.dinleyici = None
+            self.konusucu = None
+            self.tanisma = None          # None | "ad" | "unvan"
+            self.aday_ad = ""
+            self.bekleyen_onay = None    # "evet" denirse yapılacak iş
+            self.pencere = yildiz.YildizPencere(uygulama, self)
+            self.cam_sesi = ayarlar.VERI / "cam.wav"
+            if not self.cam_sesi.exists():
+                ayarlar.VERI.mkdir(parents=True, exist_ok=True)
+                threading.Thread(target=cam_sesi_uret, args=(self.cam_sesi,), daemon=True).start()
+            self.pencere.show_all()
+            if ayarlar.modeller_hazir(self.ayar["ses"]):
+                self.motorlari_baslat()
+            else:
+                self.pencere.gorunum = "indirme"
+                self.pencere.durum_yaz("Ses modelleri internetten bir kez indiriliyor (yaklaşık 100 MB)…")
+                threading.Thread(target=self._indir, daemon=True).start()
+
+        # ---------------------------------------------- ilk kurulum
+        def _indir(self):
+            def ilerleme(oran):
+                self.pencere.ilerleme = oran
+            try:
+                ayarlar.modelleri_indir(self.ayar["ses"], ilerleme)
+            except Exception as hata:
+                GLib.idle_add(self.pencere.durum_yaz,
+                              f"İndirme olmadı: {hata}. İnternet bağlantısını kontrol edip uygulamayı yeniden açın.")
+                return
+            GLib.idle_add(self.motorlari_baslat)
+
+        @staticmethod
+        def _alarmlari_yenile():
+            try:
+                import ajanda
+                ajanda.alarmlari_yenile()
+            except Exception as hata:
+                print("Alarmlar yenilenemedi:", hata)
+
+        def motorlari_baslat(self):
+            self.pencere.gorunum = "ana"
+            ayarlar.eski_sesleri_sil()
+            threading.Thread(target=self._alarmlari_yenile, daemon=True).start()
+            self.konusucu = Konusucu(self.ayar["ses"])
+            self.dinleyici = Dinleyici(
+                uyaniyor=lambda: GLib.idle_add(self._uyaniyor),
+                uyandi=lambda: GLib.idle_add(self._uyandi),
+                yazi=lambda m, son: GLib.idle_add(self._yazi, m, son),
+                komut=lambda m, alt=None: GLib.idle_add(self._komut_geldi, m, alt),
+                durum=lambda d: GLib.idle_add(self._durum, d))
+            self.dinleyici.gelismis = self.ayar.get("gelismis_anlama", True)
+            self.dinleyici.start()
+            if self.dinleyici.gelismis and not ayarlar.whisper_yolu().exists():
+                threading.Thread(target=self._whisper_indir, daemon=True).start()
+            self.pencere.durum_yaz("Mikrofon açılıyor…")
+            if not self.ayar.get("tanisildi"):
+                GLib.idle_add(self.tanisma_baslat)
+            return False
+
+        # ---------------------------------------------- ilk tanışma
+        def tanisma_baslat(self):
+            self.tanisma = "ad"
+            self.dinleyici.ham = True
+            self.pencere.gorunum = "tanisma"
+            soru = "Size nasıl hitap edeyim? Adınızı söyler misiniz?"
+            self.pencere.durum_yaz(soru, "")
+            self.konus("Esselamünaleyküm! Ben Esselam, Pardus için yapılmış sesli yardımcınızım. "
+                       "Önce tanışalım. " + soru, sonra=lambda: self.dinle(10))
+            return False
+
+        def _tanisma_cevap(self, metin):
+            if self.tanisma == "ad":
+                ad = ad_cikar(metin)
+                if not ad:
+                    self._sor("Adınızı anlayamadım. Tekrar söyler misiniz? İsterseniz cama dokunup yazabilirsiniz.")
+                    return
+                if ad.endswith((" Bey", " Hanım")):
+                    self._tanisma_bitir(ad)
+                    return
+                self.aday_ad = ad
+                self.tanisma = "unvan"
+                self._sor(f"Size {ad} Bey mi diyeyim, {ad} Hanım mı, yoksa sadece {ad} mı?")
+            elif self.tanisma == "unvan":
+                m = komutlar.sadelestir(metin)
+                if "hanım" in m:
+                    self._tanisma_bitir(f"{self.aday_ad} Hanım")
+                elif "bey" in m:
+                    self._tanisma_bitir(f"{self.aday_ad} Bey")
+                else:
+                    self._tanisma_bitir(self.aday_ad)
+
+        def _sor(self, soru):
+            self.pencere.durum_yaz(soru)
+            self.konus(soru, sonra=lambda: self.dinle(10))
+
+        def _tanisma_bitir(self, ad):
+            self.tanisma = None
+            self.dinleyici.ham = False
+            self.ayar["ad"] = ad
+            self.ayar["tanisildi"] = True
+            ayarlar.kaydet(self.ayar)
+            self.pencere.gorunum = "ana"
+            soz = (f"Memnun oldum {ad}. Benimle konuşmak için önce Esselam deyin. "
+                   "Mesela: Esselam, YouTube'u aç.")
+            self.pencere.durum_yaz(yazi=soz, cevap=True)
+            self.pencere.kir()
+            self._cam_cal()
+            self.konus(soz, sonra=self.uyut)
+
+        def tanisma_yaz(self):
+            ad = self._ad_sor("Size nasıl hitap edeyim?")
+            if ad:
+                self._tanisma_bitir(ad)
+
+        # ---------------------------------------------- dinleyiciden gelenler
+        @staticmethod
+        def _whisper_indir():
+            """Önceki sürümden gelenlerde gelişmiş anlama modeli yoksa arka planda bir kez indir."""
+            try:
+                ayarlar.whisper_indir()
+            except Exception as hata:
+                print("Gelişmiş anlama modeli indirilemedi:", hata)
+
+        def _durum(self, durum):
+            p = self.pencere
+            p.dinliyor = durum == "dinliyor"
+            if durum == "anlıyor":
+                p.durum_yaz("Anlıyorum…")
+                return
+            if p.gorunum == "tanisma":
+                p.queue_draw()
+            elif durum == "dinliyor":
+                p.durum_yaz("Dinliyorum…")
+            elif durum == "uyku":
+                p.durum_yaz("“Esselam” deyin ya da cama dokunun")
+
+        def _uyaniyor(self):
+            if self.pencere.gorunum != "tanisma":
+                self.pencere.dinliyor = True
+                self.pencere.durum_yaz("Dinliyorum…", "")
+
+        def _uyandi(self):
+            self.pencere.kir()
+            self._cam_cal()
+            self.konus(f"Aleykümselam{self._hitap()}, buyurun.", sonra=self.dinle)
+
+        def _yazi(self, metin, son):
+            self.pencere.durum_yaz(yazi=metin, cevap=False)
+
+        def _komut_geldi(self, metin, alternatif=None):
+            self.pencere.dinliyor = False
+            if self.tanisma:
+                self._tanisma_cevap(metin)
+                return
+            if self.bekleyen_onay:
+                onay, self.bekleyen_onay = self.bekleyen_onay, None
+                m = komutlar.sadelestir(metin + " " + (alternatif or ""))
+                if any(e in m for e in EVET) and "hayır" not in m:
+                    onay()
+                    self._cevapla(komutlar.Cevap("Tamam."))
+                else:
+                    self._cevapla(komutlar.Cevap("Peki, vazgeçtim."))
+                return
+            if self.pencere.gorunum == "ana" and not self.pencere.kirilma:
+                self.pencere.kir()
+            threading.Thread(target=self._komut, args=(metin, alternatif), daemon=True).start()
+
+        def _komut(self, metin, alternatif=None):
+            cevap = komutlar.anla_en_iyi([metin, alternatif], self.ayar)
+            ayarlar.kaydet(self.ayar)        # ad değişmiş olabilir
+            GLib.idle_add(self._cevapla, cevap)
+
+        def _cevapla(self, cevap):
+            if cevap.eylem:
+                try:
+                    cevap.eylem()
+                except Exception as hata:
+                    print("Eylem hatası:", hata)
+            if cevap.onay:
+                self.bekleyen_onay = cevap.onay
+            if cevap.soz:
+                self.pencere.durum_yaz(yazi=cevap.soz, cevap=True)
+            if cevap.kapan:
+                self.konus(cevap.soz, sonra=lambda: GLib.idle_add(self.uygulama.quit))
+                return False
+            if cevap.gizlen:
+                self.pencere.iconify()
+            sonra = (lambda: self.dinle(7)) if cevap.devam_dinle else self.uyut
+            if cevap.soz:
+                self.konus(cevap.soz, sonra=sonra)
+            else:
+                sonra()
+            return False
+
+        # ---------------------------------------------- yardımcılar
+        def _hitap(self):
+            return f" {self.ayar['ad']}" if self.ayar.get("ad") else ""
+
+        def dinle(self, sure=8):
+            if self.dinleyici:
+                self.dinleyici.komut_dinle(sure)
+
+        def uyut(self):
+            if self.dinleyici:
+                self.dinleyici.uyut()
+
+        def konus(self, soz, sonra=None):
+            if not soz or not self.konusucu or not self.ayar.get("sesli_cevap", True):
+                if sonra:
+                    sonra()
+                return
+            self.pencere.konusuyor = True
+            if self.dinleyici:
+                self.dinleyici.sustur = True
+
+            def bitti():
+                if self.dinleyici:
+                    self.dinleyici.sustur = False
+                self.pencere.konusuyor = False
+                if sonra:
+                    GLib.idle_add(lambda: (sonra(), False)[1])
+            self.konusucu.konus(soz, bitince=bitti)
+
+        def _cam_cal(self):
+            if self.cam_sesi.exists():
+                subprocess.Popen(["pw-play", "--volume", "0.6", str(self.cam_sesi)],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        # ---------------------------------------------- arayüzden gelenler
+        def dokunuldu(self):
+            self._cam_cal()
+            if not self.dinleyici:
+                return
+            if self.pencere.dinliyor:
+                self.uyut()
+            else:
+                GLib.timeout_add(350, lambda: (self.dinle(), False)[1])
+
+        def dugme(self, tur):
+            p = self.pencere
+            if tur == "dinle":
+                p.kir()
+                self.dokunuldu()
+            elif tur.startswith("kisayol"):
+                self.kisayol_ac(self.ayar["kisayollar"][int(tur[-1]) - 1])
+            elif tur == "kapat":
+                self.uygulama.quit()
+            elif tur == "gizle":
+                p.iconify()
+            elif tur in ("ayarlar", "hakkinda") and p.gorunum not in ("tanisma", "indirme"):
+                p.gorunum = "ana" if p.gorunum == tur else tur
+            p.queue_draw()
+
+        def kisayol_ac(self, kisayol):
+            adres = kisayol.get("adres", "")
+            if adres.startswith("uygulama:"):
+                from gi.repository import Gio
+                kimlik = adres.split(":", 1)[1]
+                bilgi = Gio.DesktopAppInfo.new(kimlik + ".desktop")
+                try:
+                    if not bilgi or not bilgi.launch([], None):
+                        komutlar.uygulama_ac(kisayol.get("ad", kimlik))
+                except GLib.Error:
+                    komutlar.uygulama_ac(kisayol.get("ad", kimlik))
+            elif adres:
+                komutlar.tarayici_ac(adres, self.ayar)
+
+        @staticmethod
+        def _simge_onizleme(simge, ad="", boyut=28):
+            """Kısayol simgesinin küçük resmi (ayar penceresi için): koyu yuvarlak üstünde."""
+            import cairo
+            from gi.repository import Gdk
+            yuzey = cairo.ImageSurface(cairo.FORMAT_ARGB32, boyut, boyut)
+            cr = cairo.Context(yuzey)
+            cr.arc(boyut / 2, boyut / 2, boyut / 2, 0, 6.2832)
+            cr.set_source_rgba(0.12, 0.33, 0.36, 1)
+            cr.fill()
+            yildiz.ikon(cr, simge or "harf", boyut / 2, boyut / 2, boyut / 30, harf=ad)
+            return Gdk.pixbuf_get_from_surface(yuzey, 0, 0, boyut, boyut)
+
+        def _uygulama_sec(self, ust):
+            """Kurulu uygulamalardan birini seçtirir. Dönüş: (ad, kimlik) ya da None."""
+            from gi.repository import Gio
+            d = Gtk.Dialog(title="Uygulama seçin", transient_for=ust, modal=True)
+            d.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, "Seç", Gtk.ResponseType.OK)
+            d.set_default_size(380, 460)
+            kutu = d.get_content_area()
+            kutu.set_spacing(6)
+            kutu.set_border_width(10)
+            ara = Gtk.SearchEntry(placeholder_text="Ara…")
+            kutu.add(ara)
+            kaydir = Gtk.ScrolledWindow(vexpand=True)
+            liste = Gtk.ListBox()
+            kaydir.add(liste)
+            kutu.pack_start(kaydir, True, True, 0)
+            uygulamalar = sorted((u for u in Gio.AppInfo.get_all() if u.should_show()),
+                                 key=lambda u: (u.get_display_name() or "").lower())
+            for u in uygulamalar:
+                satir = Gtk.ListBoxRow()
+                satir.uyg = u
+                yatay = Gtk.Box(spacing=8, margin=4)
+                resim = Gtk.Image.new_from_gicon(u.get_icon(), Gtk.IconSize.LARGE_TOOLBAR) if u.get_icon() \
+                    else Gtk.Image()
+                yatay.add(resim)
+                yatay.add(Gtk.Label(label=u.get_display_name() or "", xalign=0))
+                satir.add(yatay)
+                liste.add(satir)
+            liste.set_filter_func(lambda r: ara.get_text().lower() in (r.uyg.get_display_name() or "").lower())
+            ara.connect("search-changed", lambda *_: liste.invalidate_filter())
+            liste.connect("row-activated", lambda *_: d.response(Gtk.ResponseType.OK))
+            d.show_all()
+            cevap = d.run()
+            satir = liste.get_selected_row()
+            d.destroy()
+            if cevap != Gtk.ResponseType.OK or not satir:
+                return None
+            return satir.uyg.get_display_name(), (satir.uyg.get_id() or "").removesuffix(".desktop")
+
+        def kisayollari_duzenle(self):
+            """Üç kısayol düğmesi: hazır site, kurulu bir uygulama ya da kendi adresiniz; simgesi de seçilebilir."""
+            pencere = Gtk.Dialog(title="Kısayol tuşları", transient_for=self.pencere, modal=True)
+            pencere.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, "Varsayılanlar", 1,
+                                "Kaydet", Gtk.ResponseType.OK)
+            pencere.set_default_response(Gtk.ResponseType.OK)
+            kutu = pencere.get_content_area()
+            kutu.set_spacing(8)
+            kutu.set_border_width(14)
+            kutu.add(Gtk.Label(label="Yıldızın sağ köşelerindeki üç düğme. Hazır bir site ya da bilgisayardaki "
+                                     "bir uygulamayı seçin, isterseniz kendi adresinizi yazın. Simgeye "
+                                     "tıklayıp değiştirebilirsiniz; \u201cOtomatik\u201d sitenin ya da "
+                                     "uygulamanın kendi simgesini kullanır.", xalign=0, wrap=True,
+                               max_width_chars=70))
+            izgara = Gtk.Grid(row_spacing=8, column_spacing=8)
+            kutu.add(izgara)
+            for i, baslik in enumerate(("", "Hazır seçim", "Simge", "Düğmenin adı", "Adres (site ya da uygulama)")):
+                if baslik:
+                    izgara.attach(Gtk.Label(label=baslik, xalign=0), i, 0, 1, 1)
+            UYG = "Bilgisayardaki bir uygulama…"
+            adlar = ["Özel…", UYG] + list(ayarlar.KISAYOL_SECENEKLERI)
+            satirlar = []
+
+            def onizle(r):
+                r["dugme"].set_image(Gtk.Image.new_from_pixbuf(
+                    self._simge_onizleme(r["simge"] if r["simge"] != "otomatik" else self._otomatik_simge(
+                        r["adres"].get_text()), r["ad"].get_text())))
+
+            def simge_menusu(dugme, r):
+                menu = Gtk.Menu()
+
+                def ekle(etiket, deger, resim=None):
+                    oge = Gtk.MenuItem()
+                    yatay = Gtk.Box(spacing=8)
+                    yatay.add(Gtk.Image.new_from_pixbuf(resim) if resim else Gtk.Image())
+                    yatay.add(Gtk.Label(label=etiket, xalign=0))
+                    oge.add(yatay)
+                    oge.connect("activate", lambda *_: sec(deger))
+                    menu.append(oge)
+
+                def sec(deger):
+                    if deger == "dosya…":
+                        fc = Gtk.FileChooserDialog(title="Simge için bir resim seçin", transient_for=pencere,
+                                                   action=Gtk.FileChooserAction.OPEN)
+                        fc.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, "Seç", Gtk.ResponseType.OK)
+                        süzgeç = Gtk.FileFilter()
+                        süzgeç.set_name("Resimler")
+                        süzgeç.add_pixbuf_formats()
+                        fc.add_filter(süzgeç)
+                        if fc.run() == Gtk.ResponseType.OK and fc.get_filename():
+                            r["simge"] = "dosya:" + fc.get_filename()
+                        fc.destroy()
+                    else:
+                        r["simge"] = deger
+                    yildiz.resim_unut()
+                    onizle(r)
+
+                ekle("Otomatik (sitenin ya da uygulamanın simgesi)", "otomatik",
+                     self._simge_onizleme(self._otomatik_simge(r["adres"].get_text()), r["ad"].get_text(), 22))
+                menu.append(Gtk.SeparatorMenuItem())
+                for tur, etiket in yildiz.SECILEBILIR_SIMGELER:
+                    ekle(etiket, tur, self._simge_onizleme(tur, "", 22))
+                ekle("Adın baş harfi", "harf", self._simge_onizleme("harf", r["ad"].get_text(), 22))
+                menu.append(Gtk.SeparatorMenuItem())
+                ekle("Resim dosyası seç…", "dosya…")
+                menu.show_all()
+                menu.popup_at_widget(dugme, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
+
+            from gi.repository import Gdk
+            for n, k in enumerate(self.ayar["kisayollar"]):
+                secim = Gtk.ComboBoxText()
+                for ad in adlar:
+                    secim.append_text(ad)
+                secim.set_active(adlar.index(k["ad"]) if k["ad"] in ayarlar.KISAYOL_SECENEKLERI else 0)
+                r = {"secim": secim, "simge": k.get("simge", "harf"),
+                     "ad": Gtk.Entry(text=k.get("ad", ""), width_chars=16),
+                     "adres": Gtk.Entry(text=k.get("adres", ""), width_chars=30),
+                     "dugme": Gtk.Button(relief=Gtk.ReliefStyle.NONE, tooltip_text="Simgeyi değiştir")}
+                r["dugme"].connect("clicked", simge_menusu, r)
+
+                def degisti(cb, r=r):
+                    secilen = cb.get_active_text()
+                    if secilen in ayarlar.KISAYOL_SECENEKLERI:
+                        r["ad"].set_text(secilen)
+                        r["adres"].set_text(ayarlar.KISAYOL_SECENEKLERI[secilen][0])
+                        r["simge"] = ayarlar.KISAYOL_SECENEKLERI[secilen][1]
+                    elif secilen == UYG:
+                        sonuc = self._uygulama_sec(pencere)
+                        if sonuc:
+                            r["ad"].set_text(sonuc[0])
+                            r["adres"].set_text("uygulama:" + sonuc[1])
+                            r["simge"] = "otomatik"
+                        cb.set_active(0)
+                    onizle(r)
+
+                def adres_degisti(entry, r=r):
+                    # elle yeni adres yazılınca hazır çizim yerine sitenin kendi simgesi
+                    hazir = {v[0] for v in ayarlar.KISAYOL_SECENEKLERI.values()}
+                    if entry.get_text().strip() not in hazir and r["simge"] in dict(yildiz.SECILEBILIR_SIMGELER):
+                        r["simge"] = "otomatik"
+                    onizle(r)
+                secim.connect("changed", degisti)
+                r["adres"].connect("changed", adres_degisti)
+                r["ad"].connect("changed", lambda *_, r=r: onizle(r))
+                izgara.attach(Gtk.Label(label=f"{n + 1}."), 0, n + 1, 1, 1)
+                izgara.attach(secim, 1, n + 1, 1, 1)
+                izgara.attach(r["dugme"], 2, n + 1, 1, 1)
+                izgara.attach(r["ad"], 3, n + 1, 1, 1)
+                izgara.attach(r["adres"], 4, n + 1, 1, 1)
+                onizle(r)
+                satirlar.append(r)
+            pencere.show_all()
+            while True:
+                cevap = pencere.run()
+                if cevap == 1:                     # varsayılanlara dön
+                    for r, v in zip(satirlar, ayarlar.VARSAYILAN_KISAYOLLAR):
+                        r["secim"].set_active(adlar.index(v["ad"]))
+                    continue
+                break
+            if cevap == Gtk.ResponseType.OK:
+                yeni, indirilecek = [], []
+                for i, r in enumerate(satirlar):
+                    ad, adres = r["ad"].get_text().strip(), r["adres"].get_text().strip()
+                    if adres and not re.match(r"^(https?://|uygulama:)", adres):
+                        adres = "https://" + adres
+                    simge = r["simge"]
+                    if simge == "otomatik":
+                        simge = self._otomatik_simge(adres)
+                        if adres.startswith("http"):
+                            indirilecek.append((i, adres))
+                    yeni.append({"ad": ad or adres, "adres": adres, "simge": simge})
+                self.ayar["kisayollar"] = yeni
+                ayarlar.kaydet(self.ayar)
+                if indirilecek:
+                    threading.Thread(target=self._site_simgeleri, args=(indirilecek,), daemon=True).start()
+            pencere.destroy()
+            yildiz.resim_unut()
+            self.pencere.queue_draw()
+
+        @staticmethod
+        def _otomatik_simge(adres):
+            """Uygulamanın kendi simgesi; site için daha önce indirilmiş simge, yoksa baş harf."""
+            if adres.startswith("uygulama:"):
+                return adres
+            import urllib.parse
+            site = urllib.parse.urlparse(adres if "://" in adres else "https://" + adres).netloc
+            dosya = ayarlar.AYAR_DOSYASI.parent / "simgeler" / (re.sub(r"[^\w.-]", "_", site) + ".png")
+            return f"dosya:{dosya}" if site and dosya.exists() else "harf"
+
+        def _site_simgeleri(self, liste):
+            """Seçilen sitelerin kendi simgelerini arka planda indirir (yalnız o sitelere bağlanır)."""
+            import yetenekler
+            for i, adres in liste:
+                try:
+                    yol = yetenekler.site_simgesi(adres)
+                except Exception:
+                    yol = None
+                if yol:
+                    def uygula(i=i, adres=adres, yol=yol):
+                        k = self.ayar["kisayollar"][i]
+                        if k.get("adres") == adres:
+                            k["simge"] = "dosya:" + yol
+                            ayarlar.kaydet(self.ayar)
+                            yildiz.resim_unut()
+                            self.pencere.queue_draw()
+                    GLib.idle_add(uygula)
+
+        def ayar_degistir(self, anahtar):
+            if anahtar == "kisayollar":
+                self.kisayollari_duzenle()
+                return
+            if anahtar == "ad":
+                ad = self._ad_sor("Size nasıl hitap edeyim?")
+                if ad:
+                    self.ayar["ad"] = ad
+                    ayarlar.kaydet(self.ayar)
+                return
+            if anahtar == "ses":
+                self._ses_degistir()
+                return
+            self.ayar[anahtar] = not self.ayar.get(anahtar, anahtar == "gelismis_anlama")
+            ayarlar.kaydet(self.ayar)
+            if anahtar == "gelismis_anlama" and getattr(self, "dinleyici", None):
+                self.dinleyici.gelismis = self.ayar[anahtar]
+                if self.ayar[anahtar] and not ayarlar.whisper_yolu().exists():
+                    threading.Thread(target=self._whisper_indir, daemon=True).start()
+            self.pencere.queue_draw()
+
+        def _ses_degistir(self):
+            kodlar = list(ayarlar.SES_SECENEKLERI)
+            yeni = kodlar[(kodlar.index(self.ayar["ses"]) + 1) % len(kodlar)]
+            self.ayar["ses"] = yeni
+            ayarlar.kaydet(self.ayar)
+            self.pencere.queue_draw()
+            ornek = f"Merhaba{self._hitap()}. Bu sesi beğendiniz mi?"
+
+            def hazirla():
+                if not ayarlar.ses_hazir(yeni):
+                    GLib.idle_add(self.pencere.durum_yaz, "Yeni ses indiriliyor (yaklaşık 60 MB)…")
+                    try:
+                        ayarlar.ses_indir(yeni)
+                    except Exception as hata:
+                        GLib.idle_add(self.pencere.durum_yaz, f"Ses indirilemedi: {hata}")
+                        return
+                if self.ayar["ses"] != yeni:      # bu arada başka sese geçildi
+                    return
+                self.konusucu.ses_degistir(yeni)
+                GLib.idle_add(self.konus, ornek)
+            threading.Thread(target=hazirla, daemon=True).start()
+
+        def _ad_sor(self, baslik):
+            pencere = Gtk.Dialog(title=baslik, transient_for=self.pencere, modal=True)
+            pencere.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, "Kaydet", Gtk.ResponseType.OK)
+            giris = Gtk.Entry(text=self.ayar.get("ad", ""), activates_default=True)
+            pencere.set_default_response(Gtk.ResponseType.OK)
+            kutu = pencere.get_content_area()
+            kutu.set_spacing(8)
+            kutu.set_border_width(12)
+            kutu.add(Gtk.Label(label="Örneğin: Süleyman Bey, Ayşe Hanım ya da sadece adınız"))
+            kutu.add(giris)
+            pencere.show_all()
+            cevap = pencere.run()
+            ad = giris.get_text().strip()
+            pencere.destroy()
+            self.pencere.queue_draw()
+            return ad if cevap == Gtk.ResponseType.OK and ad else None
+
+        def kapat(self):
+            if self.dinleyici:
+                self.dinleyici.durdur()
+
+    class Uygulama(Gtk.Application):
+        def __init__(self):
+            super().__init__(application_id="org.pardus.esselam")
+            self.asistan = None
+
+        def do_activate(self):
+            if self.asistan:                     # ikinci kez açılırsa öne getir
+                self.asistan.pencere.deiconify()
+                self.asistan.pencere.present()
+                return
+            self.asistan = Asistan(self)
+
+        def do_shutdown(self):
+            if self.asistan:
+                self.asistan.kapat()
+            Gtk.Application.do_shutdown(self)
+
+    GLib.set_prgname("esselam")
+    return Uygulama().run([sys.argv[0]])
+
+
+def simge_kaydet(yol, boyut=256):
+    import cairo
+    import yildiz
+    yuzey = cairo.ImageSurface(cairo.FORMAT_ARGB32, boyut, boyut)
+    yildiz.simge_ciz(cairo.Context(yuzey), boyut)
+    yuzey.write_to_png(yol)
+
+
+def dene(metin):
+    import komutlar
+    ayar = ayarlar.yukle()
+    cevap = komutlar.anla_coklu(metin, ayar)
+    print(f"Söylenen: {metin}\nCevap   : {cevap.soz}\nEylem   : {'var' if cevap.eylem else 'yok'}"
+          f"{' (onay ister)' if cevap.onay else ''}{' (kapan)' if cevap.kapan else ''}"
+          f"{' (gizlen)' if cevap.gizlen else ''}")
+    return cevap
+
+
+def alarm(mesaj):
+    """Zamanı gelen alarmı çalar ve mesajı seçili sesle okur (Esselam kapalı olsa da)."""
+    import ajanda
+    from ses import Konusucu
+    ayar = ayarlar.yukle()
+    konusucu = None
+    if ayar.get("sesli_cevap", True) and ayarlar.ses_hazir(ayar["ses"]):
+        konusucu = Konusucu(ayar["ses"])
+
+    def konus(soz):
+        if konusucu:
+            bitti = threading.Event()
+            konusucu.konus(soz, bitti.set)
+            bitti.wait(30)
+    ajanda.alarm_cal(mesaj, ayar.get("ad", ""), konus)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "--alarm":
+        alarm(" ".join(sys.argv[2:]))
+    elif len(sys.argv) >= 3 and sys.argv[1] == "--simge":
+        simge_kaydet(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 256)
+    elif len(sys.argv) >= 3 and sys.argv[1] == "--dene":
+        dene(" ".join(sys.argv[2:]))
+    else:
+        sys.exit(calistir())
