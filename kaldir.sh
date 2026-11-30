@@ -8,8 +8,8 @@ for u in $(systemctl --user list-units --all --plain --no-legend 'esselam-*' 2>/
 done
 MASAUSTU="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Masaüstü")"
 rm -f "$MASAUSTU/esselam.desktop"
-gnome-extensions disable esselam@suleyman.hocam 2>/dev/null
-rm -rf "$HOME/.local/share/gnome-shell/extensions/esselam@suleyman.hocam"
+gnome-extensions disable esselam@esselam 2>/dev/null
+rm -rf "$HOME/.local/share/gnome-shell/extensions/esselam@esselam"
 rm -rf "$VERI" "${XDG_CONFIG_HOME:-$HOME/.config}/esselam"
 rm -f "$HOME/.local/bin/esselam" \
       "$HOME/.local/share/applications/esselam.desktop" \

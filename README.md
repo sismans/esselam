@@ -87,7 +87,7 @@ yarım saat sonra, bir buçuk saat sonra, iki gün sonra.
 "Esselam, Chrome'u öne getir" / "…Chrome penceresini aktif pencere yap" / "…YouTube'a geç" / "…terminali aktifleştir" /
 "…pencereyi büyüt" / "…pencereyi küçült". "Chrome'u aç" dendiğinde Chrome zaten açıksa yeni pencere açmaz, öne getirir.
 Wayland'de başka bir uygulamanın penceresini yalnızca GNOME öne getirebildiği için kurulum küçük bir GNOME eklentisi
-(`gnome-eklentisi/esselam@suleyman.hocam`) kurar. **İlk kurulumdan sonra bir kez oturumu kapatıp açın.**
+(`gnome-eklentisi/esselam@esselam`) kurar. **İlk kurulumdan sonra bir kez oturumu kapatıp açın.**
 
 ### Günlük yardım
 | Söyleyin | Ne olur | İnternet |

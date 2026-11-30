@@ -553,7 +553,7 @@ def altin_soyle(m, miktar=1):
 
 # ================================================================ pencereler (Esselam GNOME eklentisi)
 
-EKLENTI = "esselam@suleyman.hocam"
+EKLENTI = "esselam@esselam"
 
 
 class EklentiYok(Exception):

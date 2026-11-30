@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 UYGULAMA_ADI = "Esselam"
-SURUM = "0.7.0"
+SURUM = "0.7.1"
 HAKKINDA = "Süleyman Şişman tarafından insanlık yararına Pardus için hazırlanmıştır."
 
 _veri = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))

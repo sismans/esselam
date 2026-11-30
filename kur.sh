@@ -96,7 +96,7 @@ Keywords=asistan;ses;konuşma;selam;
 StartupWMClass=esselam
 EOF
 # 5) Pencereleri öne getirmek için küçük GNOME eklentisi (Wayland'de bunu yalnızca GNOME yapabilir)
-EKLENTI="esselam@suleyman.hocam"
+EKLENTI="esselam@esselam"
 if [ -d "$KAYNAK/gnome-eklentisi/$EKLENTI" ] && command -v gnome-shell >/dev/null 2>&1; then
     HEDEF="$HOME/.local/share/gnome-shell/extensions/$EKLENTI"
     mkdir -p "$HEDEF"
