@@ -226,6 +226,14 @@ def komut_kaliplari():
             kalip += [f"{ekle(ad, 'a')} gir", f"{ad} uygulamasını aç", f"{ad} kapat", f"{ekle(ad, 'ı')} kapat"]
     except Exception:
         pass
+    try:                                   # kullanıcının kendi öğrettiği komutlar
+        import ogrenme
+        kalip += list(ogrenme.rutinler())
+    except Exception:
+        pass
+    kalip += """sus|sus artık|yanlış anladın|onu demedim|neler öğrendin|öğrendiklerini unut|sesimi tanı
+    |sesime alış|yeni komut öğret|kendi komutlarım|komutlarım neler|film modu|dediğimde|deyince
+    |vazgeç""".replace("\n", "").split("|")
     for oyun in ("oyunu", "açık oyunu", "oyunları", "açık olan oyunu", "emülatörü", "bu oyunu"):
         kalip += [f"{oyun} kapat", f"{oyun} kapatır mısın"]
     kalip += ["oyundan çık", "oyundan çıkış", "emülatörden çık", "oyunlardan çık", "oyunları kapatır mısın",
@@ -659,7 +667,7 @@ class Cevap:
 
 
 # Son konuşma (yalnızca esselam.py yazar; anla() sadece okur): "bir daha", "ne dedin", bilmecenin cevabı
-SON = {"komut": None, "soz": None, "bilmece": None}
+SON = {"komut": None, "soz": None, "bilmece": None, "ogretim": None, "son_ogrenilen": None}
 
 
 def konu_cikar(kelimeler, haric=()):
@@ -1551,6 +1559,170 @@ def yeni_yetenekler(m, k, ayar, hitap):
     return None
 
 
+
+# ---------------------------------------------------------------- öğrenme ve kendi komutları
+RUTIN_KALIBI = re.compile(r"^(?:bana |sana )?(?:şunu |yeni bir komut |yeni komut |bir komut )?(?:öğren|öğret)\w*\s+"
+                          r"(.+?)\s+(?:dediğimde|dediğim zaman|deyince|dersem|diyince|diyince|dediğim an)\s+(.+?)"
+                          r"(?:\s+(?:şunları |bunları |hepsini )?(?:yapar mısın|yaparsın|yapacaksın)|\s+(?:şunları|bunları|hepsini) yap)?$")
+RUTIN_KALIBI2 = re.compile(r"^(.+?)\s+(?:dediğimde|dediğim zaman|deyince|dersem|diyince)\s+(.+?)"
+                           r"(?:\s+(?:şunları |bunları |hepsini )?(?:yapar mısın|yaparsın|yapacaksın)|\s+(?:şunları|bunları|hepsini) yap)?$")
+OGRETIM_SOZ = ("yeni komut öğret", "komut öğret", "sana bir şey öğreteyim", "sana bir komut öğreteyim",
+               "bir şey öğret", "yeni komut ekle", "kendi komutumu ekle", "yeni bir komut öğret", "öğren",
+               "sana komut öğreteceğim", "sana bir şey öğreteceğim", "yeni komut")
+
+
+def _adimlari_ayir(metin):
+    parcalar = [p.strip(" ,") for p in re.split(BAGLAC + r"|,", metin) if p and p.strip(" ,")]
+    return [p for p in parcalar if p not in ("yap", "et", "da", "de")]
+
+
+def _rutin_hazirla(ad, adimlar_metni, ayar):
+    """Öğretilen komutu denetler: (Cevap) — kaydetme eylemi ya da neden kaydedilemediği."""
+    import ogrenme
+    ad = sadelestir(ad)
+    ad = re.sub(r"^(?:ben |eğer )", "", ad).strip()
+    adimlar = _adimlari_ayir(sadelestir(adimlar_metni))
+    if not ad or not adimlar:
+        return Cevap("Komutun adını ve ne yapacağımı tam anlayamadım. Mesela şöyle deyin: Esselam, "
+                     "film modu dediğimde sesi yüzde otuz yap ve rahatsız etme modunu aç.")
+    if ad in ("esselam", "evet", "hayır", "tamam", "sus", "vazgeç", "iptal"):
+        return Cevap(f"{ad} sözünü komut adı yapamam; başka bir ad seçer misiniz?")
+    global _DENETLENIYOR
+    _DENETLENIYOR = True                 # adımları denerken öğretim akışına yeniden girilmesin
+    try:
+        anlasilmayan = [a for a in adimlar if not anlasildi(anla(a, ayar)) or
+                        anla(a, ayar).soz.startswith(("Tamam, öğrendim", "Tabii. Yeni komutun"))]
+    finally:
+        _DENETLENIYOR = False
+    if anlasilmayan:
+        return Cevap(f"Şu adımı anlayamadım: {anlasilmayan[0]}. Öğretmeyi bıraktım; o adımı başka türlü "
+                     "söyleyerek yeniden deneyin.")
+    liste = ", sonra ".join(adimlar)
+    c = Cevap(f"Tamam, öğrendim. {ad.capitalize()} dediğinizde: {liste}.",
+              lambda: (ogrenme.rutin_kaydet(ad, adimlar), SON.update(ogretim=None))[1])
+    c.metin = None
+    return c
+
+
+_DENETLENIYOR = False
+
+
+def ogretim_anla(m, k, ayar):
+    """İki adımlı öğretim: 'yeni komut öğret' -> adı -> ne yapacağı."""
+    if _DENETLENIYOR:
+        return None
+    durum = SON.get("ogretim")
+    if not durum or time.time() - durum.get("zaman", 0) > 120:
+        return None
+    if m in ("vazgeç", "vazgeçtim", "iptal", "iptal et", "boş ver", "dur", "hayır"):
+        return Cevap("Peki, öğretmeyi bıraktım.", lambda: SON.update(ogretim=None))
+    if durum["asama"] == "ad":
+        ad = re.sub(r"\b(komutun adı|adı|olsun|diye|de|deyin)\b", " ", m).strip()
+        ad = re.sub(r"\s+", " ", ad)
+        if not ad:
+            return None
+        c = Cevap(f"{ad.capitalize()} dediğinizde ne yapayım? Hepsini bir cümlede söyleyin. Mesela: sesi yüzde "
+                  "otuz yap ve rahatsız etme modunu aç.",
+                  lambda: SON.update(ogretim={"asama": "adimlar", "ad": ad, "zaman": time.time()}),
+                  devam_dinle=True)
+        return c
+    if durum["asama"] == "adimlar":
+        return _rutin_hazirla(durum["ad"], m, ayar)
+    return None
+
+
+def ogrenme_anla(m, k, ayar):
+    """Öğrendiklerini sorma, unutma, yanlış öğreneni düzeltme, sesini tanıma."""
+    import ogrenme
+    if m in OGRETIM_SOZ or (any(w.startswith("öğret") for w in k) and "komut" in m and len(k) <= 5):
+        return Cevap("Tabii. Yeni komutun adı ne olsun? Mesela: film modu.",
+                     lambda: SON.update(ogretim={"asama": "ad", "zaman": time.time()}), devam_dinle=True)
+    r = RUTIN_KALIBI.match(m)
+    if r:
+        return _rutin_hazirla(r.group(1), r.group(2), ayar)
+    r = RUTIN_KALIBI2.match(m) if any(x in m for x in ("dediğimde", "dersem", "deyince", "dediğim zaman")) else None
+    if r:                                   # "öğren" denmedi: yalnızca her şey anlaşılırsa öğretme sayılır
+        c = _rutin_hazirla(r.group(1), r.group(2), ayar)
+        if c.soz.startswith("Tamam, öğrendim"):
+            return c
+    if any(x in m for x in ("yanlış anladın", "yanlış anladınız", "onu demedim", "onu dememiştim", "yanlış öğrendin",
+                            "yanlış oldu", "ben onu demedim")):
+        son = SON.get("son_ogrenilen")
+        if son:
+            return Cevap(f"Özür dilerim. “{son}” sözünü bundan sonra öyle anlamayacağım.",
+                         lambda: (ogrenme.unut(son), SON.update(son_ogrenilen=None))[1])
+        return Cevap("Özür dilerim. Ne demek istediğinizi bir daha söyler misiniz?", devam_dinle=True)
+    if any(x in m for x in ("neler öğrendin", "ne öğrendin", "öğrendiklerin", "öğrendiğin")) and \
+            not any(x in m for x in ("unut", "sil")):
+        ogr = ogrenme.ogrenilenler()
+        rut = ogrenme.rutinler()
+        if not ogr and not rut:
+            return Cevap("Henüz bir şey öğrenmedim. Şunu mu dediniz diye sorduğumda evet derseniz ya da bana "
+                         "yeni bir komut öğretirseniz hatırlarım.")
+        parca = []
+        if ogr:
+            ornek = "; ".join(f"{d} deyince {k_}" for d, k_ in list(ogr.items())[-3:])
+            parca.append(f"Sizin söyleyişinizden {len(ogr)} şey öğrendim. Mesela: {ornek}.")
+        if rut:
+            parca.append(f"Bana öğrettiğiniz komutlar: {', '.join(rut)}.")
+        return Cevap(" ".join(parca))
+    if any(w.startswith(("unut", "sil")) for w in k) and any(x in m for x in ("öğrendik", "öğrendiğin", "öğrendin")):
+        return Cevap("Söyleyişinizden öğrendiğim her şeyi unutayım mı? Kendi komutlarınız kalır. Evet ya da hayır "
+                     "deyin.", onay=lambda: ogrenme.unut())
+    if any(x in m for x in ("kendi komutlarım", "öğrettiğim komutlar", "komutlarım neler", "rutinlerim")):
+        rut = ogrenme.rutinler()
+        if not rut:
+            return Cevap("Henüz bana öğrettiğiniz bir komut yok. Mesela: Esselam, film modu dediğimde sesi yüzde "
+                         "otuz yap ve rahatsız etme modunu aç, deyin.")
+        return Cevap(f"{len(rut)} komutunuz var: " + "; ".join(f"{a}: {', '.join(v)}" for a, v in rut.items()) + ".")
+    if any(x in m for x in ("sesimi tanı", "sesimi öğren", "sesime alış", "beni tanı", "sesime göre ayarla",
+                            "telaffuzumu öğren", "konuşmama alış")):
+        c = Cevap("", None)
+        c.alistirma = True
+        return c
+    return None
+
+
+def rutin_anla(m, k, ayar):
+    """Kullanıcının öğrettiği komutları çalıştırır ya da siler."""
+    import ogrenme
+    rut = ogrenme.rutinler()
+    if not rut:
+        return None
+    if any(w.startswith(("sil", "unut", "kaldır")) for w in k) and any(w.startswith("komut") for w in k):
+        ad = re.sub(r"\b(komutunu|komutumu|komutu|sil|unut|kaldır|silsene|lütfen)\b", " ", m).strip()
+        ad = re.sub(r"\s+", " ", ad)
+        bul = next((a for a in rut if a == ad or benzer(a, ad, 0.85)), None)
+        if bul:
+            return Cevap(f"{bul.capitalize()} komutunu sileyim mi? Evet ya da hayır deyin.",
+                         onay=lambda: ogrenme.rutin_sil(bul))
+    ad = next((a for a in rut if a == m), None) or \
+        next((a for a in rut if len(a) > 4 and benzer(a, m, 0.88)), None)
+    if not ad:
+        return None
+    adimlar = rut[ad]
+    cevaplar = [anla(a, ayar) for a in adimlar]
+
+    def hepsini_yap():
+        for i, c in enumerate(cevaplar):
+            if i:
+                time.sleep(0.8)
+            try:
+                if c.eylem:
+                    c.eylem()
+                if c.onay:                 # kullanıcının kendi tanımladığı adım: sormadan yap
+                    c.onay()
+            except Exception as hata:
+                print("Rutin adımı yapılamadı:", hata)
+
+    import threading
+    bilgiler = [c.soz for c in cevaplar if c.soz and not c.eylem and not c.onay]
+    c = Cevap(" ".join(bilgiler) or f"{ad.capitalize()}.",
+              lambda: threading.Thread(target=hepsini_yap, daemon=True).start())
+    c.gizlen = any(x.gizlen for x in cevaplar)
+    return c
+
+
 def _eklenti_gerek():
     import yetenekler
     kurulu = (Path.home() / ".local/share/gnome-shell/extensions" / yetenekler.EKLENTI).exists()
@@ -1837,7 +2009,8 @@ def anla(metin, ayar):
     ara = icinde(k, ARAMA, 0.9)
     izle = icinde(k, IZLE, 0.9)
 
-    cevap = baglam_anla(m, k, ayar) or liste_anla(m, k) or dikte_anla(metin, m)
+    cevap = ogretim_anla(m, k, ayar) or baglam_anla(m, k, ayar) or ogrenme_anla(m, k, ayar) or \
+        rutin_anla(m, k, ayar) or liste_anla(m, k) or dikte_anla(metin, m)
     if cevap:
         return cevap
     # --- "dosyayı kaydet" bir belge kısayoludur, takvim kaydı değil
@@ -2020,13 +2193,17 @@ def anla(metin, ayar):
                      "sesi, parlaklığı, Wi-Fi'ı ayarlarım. Pencereleri ve internet sekmelerini değiştirir, kapatırım; "
                      "oyunları açıp kapatırım. Söylediğinizi yazarım, seçtiğiniz yazıyı okurum. Alışveriş listesi tutarım, "
                      "kelime anlamı, haber, kıble, birim ve gün hesabı söylerim. Zar atar, fıkra anlatır, bilmece "
-                     "sorarım. Mesela: Esselam, öğle ezanı ne zaman?")
+                     "sorarım. Bana kendi komutlarınızı öğretebilirsiniz; mesela: film modu dediğimde sesi yüzde otuz "
+                     "yap. Sesimi tanı derseniz söyleyişinize alışırım. Konuşurken susmamı isterseniz sus artık deyin "
+                     "ya da cama dokunun.")
 
     # --- yalnızca bir uygulama adı ya da "Minecraft oynayalım / oyun oynamak istiyorum"
     kalan = [w for w in k if w not in DOLGU and not w.startswith(("oyna", "istiyo", "açalım", "lazım"))]
     if 0 < len(kalan) <= 3 and not kapatma_sozu(k):
         # "Minecraft art" gibi: son kelime yanlış duyulmuş "aç" olabilir
-        u = uygulama_bul(" ".join(kalan), 0.9) or (len(kalan) > 1 and uygulama_bul(" ".join(kalan[:-1]), 0.9))
+        ac_gibi = len(kalan) > 1 and kalan[-1] in ("art", "at", "aş", "ac", "aç", "açı", "ağaç", "haç", "taç",
+                                                    "araç", "acı", "as", "az", "ah", "ak")
+        u = uygulama_bul(" ".join(kalan), 0.9) or (ac_gibi and uygulama_bul(" ".join(kalan[:-1]), 0.9))
         if u:
             isim = u.get_display_name()
             return Cevap(f"{isim} açılıyor.", lambda: u.launch([], None))
@@ -2062,28 +2239,50 @@ def _kalip_listesi():
     return _KALIPLAR[1]
 
 
-def yakin_komut(metin):
-    """Anlaşılamayan cümleye en çok benzeyen bilinen komut ve benzerlik oranı."""
+def yakin_komut(metin, atla=()):
+    """Anlaşılamayan cümleye en çok benzeyen bilinen komut ve benzerlik oranı.
+    Öğrenilmiş söyleyişler ve kullanıcının kendi komutları da aday olur; reddedilenler atlanır."""
+    import ogrenme
     m = sadelestir(metin)
     if len(m) < 5 or len(m.split()) > 6:
         return None, 0.0
-    bulunan = difflib.get_close_matches(m, _kalip_listesi(), n=1, cutoff=0.72)
-    if not bulunan or bulunan[0] == m:
-        return None, 0.0
-    return bulunan[0], difflib.SequenceMatcher(None, m, bulunan[0]).ratio()
+    ogrenilen = ogrenme.ogrenilenler()
+    adaylar = _kalip_listesi() + list(ogrenilen) + list(ogrenme.rutinler())
+    for bulunan in difflib.get_close_matches(m, adaylar, n=4, cutoff=0.72):
+        komut = ogrenilen.get(bulunan, bulunan)
+        if bulunan == m or komut == m or (m, komut) in atla:
+            continue
+        return komut, difflib.SequenceMatcher(None, m, bulunan).ratio()
+    return None, 0.0
+
+
+def _ogrenilmis(aday):
+    """Bu söyleyiş daha önce öğrenildiyse karşılığı olan komut."""
+    import ogrenme
+    return ogrenme.ogrenilenler().get(sadelestir(aday))
 
 
 def anla_en_iyi(adaylar, ayar):
     """Aynı cümlenin iki ayrı duyuluşundan (Whisper ve hafif model) anlaşılanı seçer.
 
-    Hafif modelin duyduğu, bilinen bir komut kalıbıyla birebir aynıysa ona öncelik verilir
-    ("masaüstünü getir" gibi kısa komutlarda o daha isabetlidir); yoksa Whisper'ınki önce denenir.
-    İkisi de anlaşılamazsa en yakın bilinen komuta bakılır: çok yakınsa yapılır, biraz yakınsa
-    "Şunu mu dediniz?" diye sorulur.
+    1) Kullanıcının daha önce "evet" dediği bir söyleyişse öğrenilen komutu yapar.
+    2) Hafif modelin duyduğu bilinen bir komut kalıbıyla birebir aynıysa ona öncelik verilir
+       ("masaüstünü getir" gibi kısa komutlarda o daha isabetlidir); yoksa Whisper'ınki önce denenir.
+    3) İkisi de anlaşılamazsa en yakın bilinen komuta bakılır: çok yakınsa yapılır, biraz yakınsa
+       "Şunu mu dediniz?" diye sorulur; "evet" denirse öğrenilir, "hayır" denirse bir daha önerilmez.
     """
+    import ogrenme
     adaylar = [a for a in adaylar if a and a.strip()]
     if not adaylar:
         return Cevap("Sizi duyamadım, tekrar söyler misiniz?", devam_dinle=True)
+    for aday in adaylar:
+        komut = _ogrenilmis(aday)
+        if komut:
+            cevap = anla_coklu(komut, ayar)
+            if anlasildi(cevap):
+                cevap.metin = komut
+                cevap.ogrenilen = sadelestir(aday)
+                return cevap
     if len(adaylar) > 1 and sadelestir(adaylar[1]) in set(komut_kaliplari()):
         adaylar = [adaylar[1], adaylar[0]]
     ilk = None
@@ -2093,8 +2292,9 @@ def anla_en_iyi(adaylar, ayar):
             cevap.metin = cevap.metin or aday
             return cevap
         ilk = ilk or cevap
+    reddedilen = ogrenme.reddedilenler()
     for aday in adaylar:
-        kalip, oran = yakin_komut(aday)
+        kalip, oran = yakin_komut(aday, reddedilen)
         if not kalip:
             continue
         cevap = anla_coklu(kalip, ayar)
@@ -2103,7 +2303,18 @@ def anla_en_iyi(adaylar, ayar):
         cevap.metin = kalip
         if cevap.onay or (oran >= 0.88 and not any(r in kalip for r in RISKLI)):
             return cevap
-        soru = Cevap(f"“{kalip}” mi dediniz? Evet ya da hayır deyin.", onay=lambda c=cevap: c)
+        duyulanlar = list(adaylar)
+
+        def evet(c=cevap, k=kalip, d=duyulanlar):
+            for x in d:
+                ogrenme.ogren(x, k)
+            return c
+
+        def hayir(k=kalip, d=duyulanlar):
+            for x in d:
+                ogrenme.reddet(x, k)
+        soru = Cevap(f"“{kalip}” mi dediniz? Evet ya da hayır deyin.", onay=evet)
+        soru.red = hayir
         soru.metin = kalip
         return soru
     return ilk
@@ -2120,7 +2331,9 @@ def anla_coklu(metin, ayar):
     """
     m = sadelestir(metin)
     parcalar = [p.strip() for p in re.split(BAGLAC, m) if p.strip()]
-    if len(parcalar) < 2 or re.search(r"\b(dakika|saat|gün|hafta|yarın|yarından|öğleden)\w* sonra", m):
+    ogretim = (SON.get("ogretim") and time.time() - SON["ogretim"].get("zaman", 0) < 120) or \
+        re.search(r"\b(dediğimde|dediğim zaman|deyince|dersem|diyince|öğren\w*)\b", m)
+    if len(parcalar) < 2 or ogretim or re.search(r"\b(dakika|saat|gün|hafta|yarın|yarından|öğleden)\w* sonra", m):
         return anla(metin, ayar)
     cevaplar = [anla(p, ayar) for p in parcalar]
     if not all(c.eylem for c in cevaplar) or any(c.onay or c.kapan for c in cevaplar):

@@ -83,6 +83,11 @@ def calistir():
             self.tanisma = None          # None | "ad" | "unvan"
             self.aday_ad = ""
             self.bekleyen_onay = None    # "evet" denirse yapılacak iş
+            self.bekleyen_red = None     # "hayır" denirse yapılacak iş (ör. yanlış öneriyi bir daha yapmama)
+            self.alistirma = None        # "Sesimi tanı" alıştırmasının durumu
+            self._film_var = False       # şu an film / video / müzik çalıyor mu
+            self._kisik = None           # dinlerken kısılan akışlar {numara: eski yüzde}
+            self._kis_kilit = threading.Lock()
             self.pencere = yildiz.YildizPencere(uygulama, self)
             self.cam_sesi = ayarlar.VERI / "cam.wav"
             if not self.cam_sesi.exists():
@@ -128,7 +133,9 @@ def calistir():
                 komut=lambda m, alt=None: GLib.idle_add(self._komut_geldi, m, alt),
                 durum=lambda d: GLib.idle_add(self._durum, d))
             self.dinleyici.gelismis = self.ayar.get("gelismis_anlama", True)
+            self.dinleyici.sus_dendi = lambda: GLib.idle_add(self.sustur)
             self.dinleyici.start()
+            GLib.timeout_add_seconds(3, self._film_denetle)
             if self.dinleyici.gelismis and not ayarlar.whisper_yolu().exists():
                 threading.Thread(target=self._whisper_indir, daemon=True).start()
             self.pencere.durum_yaz("Mikrofon açılıyor…")
@@ -202,6 +209,12 @@ def calistir():
 
         def _durum(self, durum):
             p = self.pencere
+            if durum == "uyku":
+                self._geri_ver()
+                if self.alistirma and self.alistirma.get("bekliyor"):
+                    self.alistirma["bekliyor"] = False
+                    GLib.idle_add(self._alistirma_sessiz)
+                    return
             p.dinliyor = durum == "dinliyor"
             if durum == "anlıyor":
                 p.durum_yaz("Anlıyorum…")
@@ -214,6 +227,7 @@ def calistir():
                 p.durum_yaz("“Esselam” deyin ya da cama dokunun")
 
         def _uyaniyor(self):
+            self._kis()
             if self.pencere.gorunum != "tanisma":
                 self.pencere.dinliyor = True
                 self.pencere.durum_yaz("Dinliyorum…", "")
@@ -221,7 +235,8 @@ def calistir():
         def _uyandi(self):
             self.pencere.kir()
             self._cam_cal()
-            self.konus(f"Aleykümselam{self._hitap()}, buyurun.", sonra=self.dinle)
+            soz = "Buyurun." if self._film_var else f"Aleykümselam{self._hitap()}, buyurun."
+            self.konus(soz, sonra=self.dinle)
 
         def _yazi(self, metin, son):
             self.pencere.durum_yaz(yazi=metin, cevap=False)
@@ -231,14 +246,23 @@ def calistir():
             if self.tanisma:
                 self._tanisma_cevap(metin)
                 return
+            if self.alistirma:
+                self._alistirma_cevap(metin, alternatif)
+                return
             if self.bekleyen_onay:
                 onay, self.bekleyen_onay = self.bekleyen_onay, None
+                red, self.bekleyen_red = self.bekleyen_red, None
                 m = komutlar.sadelestir(metin + " " + (alternatif or ""))
                 if any(e in m for e in EVET) and "hayır" not in m:
                     sonuc = onay()
                     # "…mi dediniz?" sorusunda onay, yapılacak asıl cevabı döndürür
                     self._cevapla(sonuc if isinstance(sonuc, komutlar.Cevap) else komutlar.Cevap("Tamam."))
                 else:
+                    if red:
+                        try:
+                            red()
+                        except Exception as hata:
+                            print("Red işi yapılamadı:", hata)
                     self._cevapla(komutlar.Cevap("Peki, vazgeçtim."))
                 return
             if self.pencere.gorunum == "ana" and not self.pencere.kirilma:
@@ -251,6 +275,15 @@ def calistir():
             GLib.idle_add(self._cevapla, cevap)
 
         def _cevapla(self, cevap):
+            if getattr(cevap, "alistirma", False):
+                self.alistirma_baslat()
+                return False
+            if self._film_var and self.ayar.get("film_akilli", True) and not cevap.onay and \
+                    (cevap.soz or "").startswith(("Bunu henüz anlayamadım", "Sizi duyamadım")):
+                # film çalarken yanlış uyanmış olabiliriz: filmi bölmeden sessizce geri çekil
+                self.pencere.durum_yaz(yazi="Anlayamadım (film sürüyor, sessiz kaldım)", cevap=True)
+                self.uyut()
+                return False
             if cevap.eylem:
                 try:
                     sonuc = cevap.eylem()
@@ -261,6 +294,7 @@ def calistir():
             self._hatirla(cevap)
             if cevap.onay:
                 self.bekleyen_onay = cevap.onay
+                self.bekleyen_red = getattr(cevap, "red", None)
             if cevap.soz:
                 self.pencere.durum_yaz(yazi=cevap.soz, cevap=True)
             elif cevap.metin:
@@ -285,6 +319,8 @@ def calistir():
                 son["bilmece"] = bilmece or None
             if cevap.soz:
                 son["soz"] = cevap.soz
+            if cevap.metin:
+                son["son_ogrenilen"] = getattr(cevap, "ogrenilen", None)
             m = komutlar.sadelestir(cevap.metin or "")
             if m and not cevap.onay and komutlar.anlasildi(cevap) and \
                     m not in komutlar.TEKRAR_YAP and m not in komutlar.NE_DEDIN:
@@ -296,6 +332,7 @@ def calistir():
 
         def dinle(self, sure=8):
             if self.dinleyici:
+                self._kis()
                 self.dinleyici.komut_dinle(sure)
 
         def uyut(self):
@@ -309,6 +346,7 @@ def calistir():
                 return
             self.pencere.konusuyor = True
             if self.dinleyici:
+                self.dinleyici.konusulan = soz
                 self.dinleyici.sustur = True
 
             def bitti():
@@ -319,6 +357,149 @@ def calistir():
                     GLib.idle_add(lambda: (sonra(), False)[1])
             self.konusucu.konus(soz, bitince=bitti)
 
+        def sustur(self):
+            """'Sus' dendi ya da konuşurken cama dokunuldu: konuşmayı hemen kes."""
+            if self.konusucu and self.pencere.konusuyor:
+                self.konusucu.sus()
+                self.pencere.durum_yaz(yazi="Sustum.", cevap=True)
+            return False
+
+        # ---------------------------------------------- film / video çalarken
+        def _film_denetle(self):
+            if not self.ayar.get("film_akilli", True):
+                self._film_var = False
+                if self.dinleyici:
+                    self.dinleyici.film = False
+                return True
+
+            def bak():
+                import yetenekler
+                var = bool(self._kisik) or yetenekler.medya_caliyor()
+                self._film_var = var
+                if self.dinleyici:
+                    self.dinleyici.film = var
+            threading.Thread(target=bak, daemon=True).start()
+            return True
+
+        def _kis(self):
+            """Dinlerken çalan film/müziğin sesini kıs (Esselam'ın kendi sesi hariç)."""
+            if not self.ayar.get("film_akilli", True):
+                return
+            with self._kis_kilit:
+                if self._kisik is not None:
+                    return
+                isaret = self._kisik = {}
+
+            def isle():
+                import yetenekler
+                try:
+                    eski = yetenekler.sesleri_kis()
+                except Exception as hata:
+                    print("Ses kısılamadı:", hata)
+                    eski = {}
+                with self._kis_kilit:
+                    if self._kisik is isaret:      # bu arada geri verilmediyse sakla
+                        self._kisik = eski
+                        return
+                yetenekler.sesleri_geri_ver(eski)  # çok kısa sürdü: hemen geri ver
+            threading.Thread(target=isle, daemon=True).start()
+
+        def _geri_ver(self):
+            with self._kis_kilit:
+                eski, self._kisik = self._kisik, None
+            if eski:
+                import yetenekler
+                threading.Thread(target=yetenekler.sesleri_geri_ver, args=(eski,), daemon=True).start()
+
+        # ---------------------------------------------- "Sesimi tanı" alıştırması
+        def alistirma_baslat(self):
+            import ogrenme
+            if not self.dinleyici:
+                return
+            self.pencere.gorunum = "ana"
+            self.alistirma = {"liste": ogrenme.alistirma_listesi(), "i": 0, "dogru": 0, "ogrenilen": 0,
+                              "karisan": [], "sessiz": 0, "bekliyor": False}
+            n = len(self.alistirma["liste"])
+            giris = (f"Sesinizi tanımak için {n} kısa komut göstereceğim. Camda yazanı her zamanki gibi okuyun; "
+                     "Esselam demenize gerek yok. Bitirmek isterseniz vazgeç deyin.")
+            self.pencere.durum_yaz("Sesimi tanı", giris)
+            self.konus(giris, sonra=self._alistirma_goster)
+
+        def _alistirma_goster(self):
+            a = self.alistirma
+            if not a:
+                return False
+            if a["i"] >= len(a["liste"]):
+                self._alistirma_bitir()
+                return False
+            self.pencere.durum_yaz(f"{a['i'] + 1}/{len(a['liste'])} · Okuyun:", f"“{a['liste'][a['i']]}”")
+            a["bekliyor"] = True
+            self.dinle(10)
+            return False
+
+        def _alistirma_sessiz(self):
+            """Bu komut için bir şey duyulmadı: bir kez daha bekle, yine duyulmazsa geç."""
+            a = self.alistirma
+            if not a:
+                return False
+            a["sessiz"] += 1
+            if a["sessiz"] >= 2:
+                a["i"] += 1
+                a["sessiz"] = 0
+            if a["sessiz"] == 0 and a["i"] >= len(a["liste"]):
+                self._alistirma_bitir()
+            else:
+                GLib.timeout_add(400, self._alistirma_goster)
+            return False
+
+        def _alistirma_cevap(self, metin, alternatif):
+            import ogrenme
+            a = self.alistirma
+            a["bekliyor"] = False
+            m = komutlar.sadelestir(metin)
+            if m in ("vazgeç", "vazgeçtim", "bitir", "yeter", "dur", "iptal", "iptal et", "bırak"):
+                self._alistirma_bitir()
+                return
+            hedef = a["liste"][a["i"]]
+            self.pencere.durum_yaz("Değerlendiriyorum…", f"“{metin}”")
+
+            def degerlendir():
+                try:
+                    sonuc, ogrenilecek, karisan = ogrenme.degerlendir([metin, alternatif], hedef)
+                except Exception as hata:
+                    print("Alıştırma hatası:", hata)
+                    sonuc, ogrenilecek, karisan = "atla", [], None
+                for d in ogrenilecek:
+                    ogrenme.ogren(d, hedef)
+
+                def sonra():
+                    if not self.alistirma:
+                        return False
+                    if sonuc == "dogru":
+                        a["dogru"] += 1
+                    elif sonuc == "ogren":
+                        a["ogrenilen"] += 1
+                    elif sonuc == "karisti":
+                        a["karisan"].append(hedef)
+                    a["i"] += 1
+                    a["sessiz"] = 0
+                    GLib.timeout_add(300, self._alistirma_goster)
+                    return False
+                GLib.idle_add(sonra)
+            threading.Thread(target=degerlendir, daemon=True).start()
+
+        def _alistirma_bitir(self):
+            a, self.alistirma = self.alistirma, None
+            if not a:
+                return False
+            soz = (f"Alıştırma bitti. {a['dogru']} komutu zaten doğru duyuyordum, "
+                   f"{a['ogrenilen']} komutu sizin söyleyişinize göre öğrendim.")
+            if a["karisan"]:
+                soz += f" {a['karisan'][0]} komutunu başka bir komutla karıştırıyorum; onu biraz daha açık söyleyin."
+            self.pencere.durum_yaz(yazi=soz, cevap=True)
+            self.konus(soz, sonra=self.uyut)
+            return False
+
         def _cam_cal(self):
             if self.cam_sesi.exists():
                 subprocess.Popen(["pw-play", "--volume", "0.6", str(self.cam_sesi)],
@@ -326,6 +507,9 @@ def calistir():
 
         # ---------------------------------------------- arayüzden gelenler
         def dokunuldu(self):
+            if self.konusucu and self.pencere.konusuyor:
+                self.sustur()                       # konuşurken cama dokunmak: sus
+                return
             self._cam_cal()
             if not self.dinleyici:
                 return
@@ -553,6 +737,126 @@ def calistir():
             yildiz.resim_unut()
             self.pencere.queue_draw()
 
+        def ogrenme_duzenle(self):
+            """Kendi komutları, öğrendikleri, sesimi tanı ve film ayarı."""
+            import ogrenme
+            d = Gtk.Dialog(title="Öğrenme ve kendi komutlarım", transient_for=self.pencere, modal=True)
+            d.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, "Kaydet", Gtk.ResponseType.OK)
+            d.set_default_size(620, 460)
+            kutu = d.get_content_area()
+            kutu.set_spacing(8)
+            kutu.set_border_width(12)
+            film = Gtk.CheckButton(label="Film ya da video oynarken akıllı davran: dinlerken sesini kıs, yalnızca "
+                                         "açıkça söylenen “Esselam” ile uyan, anlamadığında filmi bölme")
+            film.set_active(self.ayar.get("film_akilli", True))
+            film.get_child().set_line_wrap(True)
+            kutu.add(film)
+            defter = Gtk.Notebook(vexpand=True)
+            kutu.pack_start(defter, True, True, 0)
+
+            # --- kendi komutlarım
+            sayfa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=10)
+            sayfa.add(Gtk.Label(label="Bir söz ve o söz söylenince sırayla yapılacak komutlar (virgülle ayırın). "
+                                      "Sesle de öğretebilirsiniz: “Esselam, film modu dediğimde sesi yüzde otuz yap "
+                                      "ve rahatsız etme modunu aç.”", xalign=0, wrap=True, max_width_chars=80))
+            izgara = Gtk.Grid(row_spacing=6, column_spacing=6)
+            kaydir = Gtk.ScrolledWindow(vexpand=True)
+            kaydir.add(izgara)
+            sayfa.pack_start(kaydir, True, True, 0)
+            izgara.attach(Gtk.Label(label="Söz", xalign=0), 0, 0, 1, 1)
+            izgara.attach(Gtk.Label(label="Yapılacaklar (virgülle)", xalign=0), 1, 0, 1, 1)
+            satirlar = []
+
+            def satir_ekle(ad="", adimlar=()):
+                n = len(satirlar) + 1
+                r = {"ad": Gtk.Entry(text=ad, width_chars=16, placeholder_text="film modu"),
+                     "adim": Gtk.Entry(text=", ".join(adimlar), hexpand=True,
+                                       placeholder_text="sesi yüzde otuz yap, rahatsız etme modunu aç"),
+                     "sil": Gtk.Button(label="Sil")}
+                r["sil"].connect("clicked", lambda *_: (r["ad"].set_text(""), r["adim"].set_text("")))
+                izgara.attach(r["ad"], 0, n, 1, 1)
+                izgara.attach(r["adim"], 1, n, 1, 1)
+                izgara.attach(r["sil"], 2, n, 1, 1)
+                satirlar.append(r)
+                izgara.show_all()
+            for ad, adimlar in ogrenme.rutinler().items():
+                satir_ekle(ad, adimlar)
+            if not satirlar:
+                satir_ekle()
+            yeni = Gtk.Button(label="Yeni komut ekle")
+            yeni.connect("clicked", lambda *_: satir_ekle())
+            sayfa.add(yeni)
+            defter.append_page(sayfa, Gtk.Label(label="Kendi komutlarım"))
+
+            # --- öğrendiklerim
+            sayfa2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=10)
+            sayfa2.add(Gtk.Label(label="“Şunu mu dediniz?” sorusuna evet dediğiniz ya da “Sesimi tanı” "
+                                       "alıştırmasında öğrendiğim söyleyişleriniz. Yanlış olanı silin.",
+                                 xalign=0, wrap=True, max_width_chars=80))
+            liste = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            kaydir2 = Gtk.ScrolledWindow(vexpand=True)
+            kaydir2.add(liste)
+            sayfa2.pack_start(kaydir2, True, True, 0)
+            ogrenilen = dict(ogrenme.ogrenilenler())
+
+            def listele():
+                for cocuk in liste.get_children():
+                    liste.remove(cocuk)
+                if not ogrenilen:
+                    liste.add(Gtk.Label(label="Henüz bir şey öğrenmedim.", margin=8))
+                for duyulan, komut in sorted(ogrenilen.items()):
+                    yatay = Gtk.Box(spacing=8, margin=4)
+                    yatay.pack_start(Gtk.Label(label=f"“{duyulan}”  →  {komut}", xalign=0), True, True, 0)
+                    dugme = Gtk.Button(label="Unut")
+                    dugme.connect("clicked", lambda *_, x=duyulan: (ogrenilen.pop(x, None), listele()))
+                    yatay.pack_end(dugme, False, False, 0)
+                    liste.add(yatay)
+                liste.show_all()
+            listele()
+            hepsi = Gtk.Button(label="Hepsini unut")
+            hepsi.connect("clicked", lambda *_: (ogrenilen.clear(), listele()))
+            sayfa2.add(hepsi)
+            defter.append_page(sayfa2, Gtk.Label(label="Öğrendiklerim"))
+
+            # --- sesimi tanı
+            sayfa3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, border_width=14)
+            sayfa3.add(Gtk.Label(label="Camda sırayla sık kullanılan komutlar çıkar; siz her zamanki gibi okursunuz. "
+                                       "Yanlış duyduklarımı sizin söyleyişinize göre öğrenirim. Yaklaşık iki "
+                                       "dakika sürer. Sesle de başlatabilirsiniz: “Esselam, sesimi tanı.”",
+                                 xalign=0, wrap=True, max_width_chars=80))
+            basla = Gtk.Button(label="Alıştırmayı başlat")
+            basla.connect("clicked", lambda *_: d.response(2))
+            sayfa3.add(basla)
+            defter.append_page(sayfa3, Gtk.Label(label="Sesimi tanı"))
+
+            d.show_all()
+            cevap = d.run()
+            if cevap in (Gtk.ResponseType.OK, 2):
+                self.ayar["film_akilli"] = film.get_active()
+                ayarlar.kaydet(self.ayar)
+                rut = {}
+                for r in satirlar:
+                    ad = r["ad"].get_text().strip()
+                    adimlar = [a.strip() for a in r["adim"].get_text().split(",") if a.strip()]
+                    if ad and adimlar:
+                        rut[ad] = adimlar
+                ogrenme.rutinleri_yaz(rut)
+                ogrenme.ogrenilenleri_yaz(ogrenilen)
+                anlasilmayan = [a for adimlar in rut.values() for a in adimlar
+                                if not komutlar.anlasildi(komutlar.anla(a, self.ayar))]
+            d.destroy()
+            self.pencere.queue_draw()
+            if cevap in (Gtk.ResponseType.OK, 2) and anlasilmayan:
+                uyari = Gtk.MessageDialog(transient_for=self.pencere, modal=True,
+                                          message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.OK,
+                                          text="Bazı adımları anlayamıyorum")
+                uyari.format_secondary_text("Kaydettim ama şunları yapamam; başka türlü yazmayı deneyin:\n• " +
+                                            "\n• ".join(anlasilmayan[:8]))
+                uyari.run()
+                uyari.destroy()
+            if cevap == 2:
+                self.alistirma_baslat()
+
         @staticmethod
         def _otomatik_simge(adres):
             """Uygulamanın kendi simgesi; site için daha önce indirilmiş simge, yoksa baş harf."""
@@ -585,6 +889,9 @@ def calistir():
             if anahtar == "kisayollar":
                 self.kisayollari_duzenle()
                 return
+            if anahtar == "ogrenme":
+                self.ogrenme_duzenle()
+                return
             if anahtar == "ad":
                 ad = self._ad_sor("Size nasıl hitap edeyim?")
                 if ad:
@@ -594,7 +901,7 @@ def calistir():
             if anahtar == "ses":
                 self._ses_degistir()
                 return
-            self.ayar[anahtar] = not self.ayar.get(anahtar, anahtar == "gelismis_anlama")
+            self.ayar[anahtar] = not self.ayar.get(anahtar, anahtar in ("gelismis_anlama", "film_akilli"))
             ayarlar.kaydet(self.ayar)
             if anahtar == "gelismis_anlama" and getattr(self, "dinleyici", None):
                 self.dinleyici.gelismis = self.ayar[anahtar]
@@ -644,6 +951,11 @@ def calistir():
         def kapat(self):
             if self.dinleyici:
                 self.dinleyici.durdur()
+            with self._kis_kilit:
+                eski, self._kisik = self._kisik, None
+            if eski:
+                import yetenekler
+                yetenekler.sesleri_geri_ver(eski)
 
     class Uygulama(Gtk.Application):
         def __init__(self):

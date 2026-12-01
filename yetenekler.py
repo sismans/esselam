@@ -1316,3 +1316,64 @@ YEMEKLER = ["mercimek çorbası ve pilav", "kuru fasulye, pilav ve turşu", "kar
             "tarhana çorbası ve gözleme", "fırında patates ve köfte", "mantı", "yayla çorbası ve sigara böreği",
             "etli kabak dolması", "sebzeli bulgur pilavı ve cacık", "fırında balık ve roka salatası",
             "ezogelin çorbası ve lahmacun", "türlü", "hünkâr beğendi", "zeytinyağlı enginar"]
+
+
+# ---------------------------------------------------------------- film / video çalarken: sesini kısıp geri verme
+
+_OYNATICI_ARACLAR = ("pw-play", "paplay", "aplay", "pw-cat", "speech-dispatcher", "sd_espeak-ng", "sd_generic")
+
+
+def oynayan_akislar():
+    """Şu an ses çalan (duraklatılmamış, sessize alınmamış) uygulama akışları — Esselam'ın kendi sesi hariç.
+    [(numara, uygulama adı, ses yüzdesi)]"""
+    try:
+        cikti = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True,
+                               timeout=3).stdout
+        akislar = json.loads(cikti or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    benim = os.getpid()
+    sonuc = []
+    for a in akislar:
+        ozellik = a.get("properties", {})
+        ikili = ozellik.get("application.process.binary", "")
+        try:
+            pid = int(ozellik.get("application.process.id", 0))
+        except ValueError:
+            pid = 0
+        if a.get("corked") or a.get("mute") or ikili in _OYNATICI_ARACLAR or pid == benim:
+            continue
+        try:
+            ebeveyn = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1]) if pid else 0
+        except (OSError, ValueError, IndexError):
+            ebeveyn = 0
+        if ebeveyn == benim:
+            continue
+        hacim = [v.get("value_percent", "100%") for v in a.get("volume", {}).values()]
+        try:
+            yuzde = int(str(hacim[0]).rstrip("%")) if hacim else 100
+        except ValueError:
+            yuzde = 100
+        sonuc.append((a["index"], ozellik.get("application.name", ""), yuzde))
+    return sonuc
+
+
+def medya_caliyor():
+    return bool(oynayan_akislar())
+
+
+def sesleri_kis(oran=0.25):
+    """Çalan film/müzik akışlarının sesini kısar. Geri vermek için {numara: eski yüzde} döner."""
+    eski = {}
+    for numara, _ad, yuzde in oynayan_akislar():
+        yeni = max(3, int(yuzde * oran))
+        if subprocess.run(["pactl", "set-sink-input-volume", str(numara), f"{yeni}%"],
+                          capture_output=True, timeout=3).returncode == 0:
+            eski[numara] = yuzde
+    return eski
+
+
+def sesleri_geri_ver(eski):
+    for numara, yuzde in (eski or {}).items():
+        subprocess.run(["pactl", "set-sink-input-volume", str(numara), f"{yuzde}%"],
+                       capture_output=True, timeout=3)

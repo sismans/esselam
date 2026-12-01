@@ -12,7 +12,7 @@ echo "★ Esselam kuruluyor…"
 
 # 1) Program dosyaları
 mkdir -p "$UYG"
-cp "$KAYNAK"/{esselam.py,yildiz.py,ses.py,komutlar.py,ayarlar.py,ajanda.py,yetenekler.py,simge_tasarim.py} "$UYG/"
+cp "$KAYNAK"/{esselam.py,yildiz.py,ses.py,komutlar.py,ayarlar.py,ajanda.py,yetenekler.py,ogrenme.py,simge_tasarim.py} "$UYG/"
 
 cp "$KAYNAK/kaldir.sh" "$VERI/kaldir.sh" 2>/dev/null || true
 cp "$KAYNAK/simgeler/esselam-256.png" "$UYG/simge.png"

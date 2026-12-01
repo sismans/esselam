@@ -43,6 +43,25 @@ def _uyanma_yeri(kelimeler):
     return None
 
 
+KATI_ONCE = ("es", "e", "eser", "pes", "is", "eş", "ey", "hey")
+
+
+def _kati_uyanma_yeri(kelimeler):
+    """Film çalarken: yalnızca cümlenin başındaki gerçek 'Esselam' sayılır (filmdeki 'selam'lar değil)."""
+    for i, k in enumerate(kelimeler[:3]):
+        if "selam" not in k:
+            continue
+        if k.startswith(("essel", "esel", "issel", "isel", "eşsel")) or (i > 0 and kelimeler[i - 1] in KATI_ONCE):
+            j = i + 1
+            while j < len(kelimeler) and kelimeler[j] in UYANMA_EKI:
+                j += 1
+            return j
+    return None
+
+
+KATI_KISMI = re.compile(r"(?:^|\s)(?:(?:es|e|eser|pes|is|eş|ey|hey) selam|[ei]ş?s+el?selam|[ei]s+elam|essel)")
+
+
 def uyanma_ayir(metin):
     """'... es selam google gir' -> (True, 'google gir')."""
     kelimeler = metin.split()
@@ -50,9 +69,10 @@ def uyanma_ayir(metin):
     return (False, metin) if j is None else (True, " ".join(kelimeler[j:]))
 
 
-def uyanma_ayir_sozcuk(sozcukler):
+def uyanma_ayir_sozcuk(sozcukler, kati=False):
     """Aynısı, zamanlı sözcük listesi için: (uyandı mı, kalan sözcükler)."""
-    j = _uyanma_yeri([s["word"] for s in sozcukler])
+    kelimeler = [s["word"] for s in sozcukler]
+    j = _kati_uyanma_yeri(kelimeler) if kati else _uyanma_yeri(kelimeler)
     return (False, sozcukler) if j is None else (True, sozcukler[j:])
 
 
@@ -212,15 +232,17 @@ class Cozumleyici:
         return [("tam", serbest, lambda: self.kalip_coz(ses), ses)]
 
 
-def cumle_coz(serbest, kalip, mod, ham=False):
+def cumle_coz(serbest, kalip, mod, ham=False, kati=False):
     """Bir cümlenin iki tanımasından komutu çıkarır.
 
     serbest: zamanlı sözcük listesi; kalip: kalıplı tanımayı çalıştıran fonksiyon.
     mod "uyku": Esselam denmediyse None döner (yok sayılır).
     Dönüş: None (yok say) | "" (sadece Esselam dendi) | komut metni
     """
-    uyandi, serbest_kalan = uyanma_ayir_sozcuk(serbest)
+    uyandi, serbest_kalan = uyanma_ayir_sozcuk(serbest, kati=kati and mod == "uyku")
     if mod == "uyku":
+        if not uyandi and kati:
+            return None                       # film çalarken tahmin yürütme: Esselam açıkça duyulmalı
         if not uyandi:
             # serbest tanıma "Esselam"ı kaçırmış olabilir; kısa cümlelerde kalıplı tanımaya sor
             from komutlar import benzer
@@ -288,7 +310,7 @@ class Anlayici:
     IPUCU = ("Esselam, YouTube'a gir, Google'a gir, Chrome, Instagram, WhatsApp, e-Devlet, Diyanet, "
              "Millet Kütüphanesi, Abdülhamid, masaüstünü getir, öne getir, alarm kur, hatırlat, toplantı, "
              "pencereleri değiştir, sekmeyi kapat, sayfayı yenile, şunu yaz, seçili yazıyı oku, alışveriş listesi, "
-             "kıble, kronometre, ne demek, haberleri oku.")
+             "kıble, kronometre, ne demek, haberleri oku, film modu, dediğimde, sesimi tanı, yanlış anladın.")
 
     def __init__(self):
         self._model = None
@@ -358,6 +380,11 @@ class Dinleyici(threading.Thread):
         self._komut_bitis = 0.0
         self._buyurun = False        # "Esselam" dendi, devamı geliyor mu diye kısa bekleme
         self.gelismis = True         # Whisper ile ikinci dinleme (ayarlardan kapatılabilir)
+        self.film = False            # film/video çalıyor: daha seçici uyan
+        self.sus_dendi = None        # asistan konuşurken "sus" denirse çağrılır
+        self.konusulan = ""          # asistanın o an okuduğu metin (kendi sesini "sus" sanmasın)
+        self._sus_tanima = None
+        self._sus_say = 0
         self._anlayici = None
         self._model = None
         self._calis = True
@@ -397,6 +424,42 @@ class Dinleyici(threading.Thread):
             return duyulan, metin
         return metin, duyulan              # Whisper uydurma kelimeler duymuş: önce hafif modele güven
 
+    SUS_SOZ = ("sus", "yeter", "susun", "sussana")
+
+    def sus_mu(self, yazi):
+        """Serbest tanımanın duyduğu yazıda kullanıcı 'sus' / 'yeter' / 'tamam tamam' dedi mi?
+        Esselam'ın o an okuduğu metinde geçen sözcükler sayılmaz (kendi sesini duymasın)."""
+        from komutlar import kucult
+        okunan = " ".join(re.findall(r"\w+", kucult(self.konusulan or "")))
+        yasak = set(okunan.split())
+        son = yazi.split()[-4:]
+        if any(w in self.SUS_SOZ and w not in yasak for w in son):
+            return True
+        son_yazi = " ".join(son)
+        return any(x in son_yazi and x not in okunan for x in ("tamam tamam", "sesini kes", "kes sesini"))
+
+    def _sus_dinle(self, model, veri):
+        """Asistan konuşurken 'sus' denip denmediğine bakar (konuşmayı kesmek için).
+        Küçük bir sözcük listesiyle dinlemek Esselam'ın kendi sesini 'sus' sandırıyor; bu yüzden serbest
+        tanıma kullanılır ve söz kısa bir an üst üste duyulunca kesilir."""
+        from vosk import KaldiRecognizer
+        if self._sus_tanima is None:
+            self._sus_tanima = KaldiRecognizer(model, ORNEK_HIZI)
+        if self._sus_tanima.AcceptWaveform(veri):
+            yazi = _json(self._sus_tanima.Result()).get("text", "")
+            sayac_artir = 2                                 # tam sonuç: hemen karar ver
+        else:
+            yazi = _json(self._sus_tanima.PartialResult()).get("partial", "")
+            sayac_artir = 1
+        if yazi and self.sus_mu(yazi):
+            self._sus_say += sayac_artir
+            if self._sus_say >= 2:
+                self._sus_say = 0
+                self._sus_tanima.Reset()
+                self.sus_dendi()
+        else:
+            self._sus_say = 0
+
     def run(self):
         import locale
         locale.setlocale(locale.LC_NUMERIC, "C")    # Vosk ondalıkları noktayla yazsın
@@ -430,6 +493,11 @@ class Dinleyici(threading.Thread):
                 if not veri:
                     break
                 if self.sustur or self.mod == "bekle":
+                    if self.sustur and self.sus_dendi:
+                        if not sessiz and self._sus_tanima:
+                            self._sus_tanima.Reset()
+                            self._sus_say = 0
+                        self._sus_dinle(model, veri)
                     sessiz = True
                     continue
                 if sessiz:            # konuşma bitti, eski sesleri unut
@@ -444,14 +512,14 @@ class Dinleyici(threading.Thread):
                                 self._komut_bitis = max(self._komut_bitis, time.time() + 2.5)
                                 if not self._buyurun:
                                     self.yazi(uyanma_ayir(kismi)[1], False)
-                        elif not uyaniyor and "selam" in kismi:
+                        elif not uyaniyor and "selam" in kismi and (not self.film or KATI_KISMI.search(kismi)):
                             uyaniyor = True
                             self.uyaniyor()           # yıldız parlasın, devamını dinliyoruz
                         continue
                     parliyor, uyaniyor = uyaniyor, False
                     _, serbest, kalip, ses_kaydi = olay
                     mod = self.mod
-                    metin = cumle_coz(serbest, kalip, mod, self.ham)
+                    metin = cumle_coz(serbest, kalip, mod, self.ham, kati=self.film)
                     if metin is None:                 # Esselam denmedi: yok say
                         if parliyor:
                             self.durum("uyku")
@@ -516,6 +584,8 @@ class Konusucu:
         self._kuyruk = queue.Queue()
         self._kilit = threading.Lock()
         self.konusuyor = threading.Event()
+        self._calar = None
+        self._sus = threading.Event()
         threading.Thread(target=self._calis, daemon=True).start()
 
     def ses_degistir(self, ses_kodu):
@@ -527,6 +597,22 @@ class Konusucu:
     def konus(self, metin, bitince=None):
         self._kuyruk.put((metin, bitince))
 
+    def sus(self):
+        """Konuşmayı hemen keser; sırada bekleyenleri de atar (bitince işleri yine çağrılır)."""
+        self._sus.set()
+        bekleyen = []
+        while True:
+            try:
+                bekleyen.append(self._kuyruk.get_nowait())
+            except queue.Empty:
+                break
+        calar = self._calar
+        if calar and calar.poll() is None:
+            calar.terminate()
+        for _, bitince in bekleyen:
+            if bitince:
+                bitince()
+
     def _calis(self):
         while True:
             try:
@@ -536,6 +622,7 @@ class Konusucu:
                     self._ses = None if self._ses else self._ses   # belleği boşalt
                 continue
             self.konusuyor.set()
+            self._sus.clear()
             try:
                 self._seslendir(metin)
             except Exception as hata:
@@ -555,18 +642,45 @@ class Konusucu:
                     self._ses = False
             return self._ses
 
+    @staticmethod
+    def _parcala(metin, en_az=70):
+        """Uzun metni cümle gruplarına böler: ilk cümle çabuk başlar, aralardaki kısa sessizlikte
+        kullanıcının "sus" demesi duyulabilir."""
+        cumleler = [c for c in re.split(r"(?<=[.!?…])\s+", metin.strip()) if c]
+        parcalar, birikim = [], ""
+        for c in cumleler:
+            birikim = f"{birikim} {c}".strip()
+            if len(birikim) >= en_az:
+                parcalar.append(birikim)
+                birikim = ""
+        if birikim:
+            if parcalar and len(birikim) < 25:
+                parcalar[-1] += " " + birikim
+            else:
+                parcalar.append(birikim)
+        return parcalar or [metin]
+
     def _seslendir(self, metin):
         ses = self._hazirla()
         if ses:
             from piper import SynthesisConfig
             ayar = SynthesisConfig(noise_scale=0.55, noise_w_scale=0.7)
-            with tempfile.NamedTemporaryFile(suffix=".wav") as dosya:
-                with wave.open(dosya.name, "wb") as wav:
-                    ses.synthesize_wav(metin, wav, syn_config=ayar)
-                for calar in (["pw-play", dosya.name], ["paplay", dosya.name], ["aplay", "-q", dosya.name]):
-                    try:
-                        subprocess.run(calar, check=True, stderr=subprocess.DEVNULL)
+            for parca in self._parcala(metin):
+                if self._sus.is_set():
+                    return
+                with tempfile.NamedTemporaryFile(suffix=".wav") as dosya:
+                    with wave.open(dosya.name, "wb") as wav:
+                        ses.synthesize_wav(parca, wav, syn_config=ayar)
+                    if self._sus.is_set():             # hazırlanırken "sus" dendi
                         return
-                    except (FileNotFoundError, subprocess.CalledProcessError):
-                        continue
+                    for calar in (["pw-play", dosya.name], ["paplay", dosya.name], ["aplay", "-q", dosya.name]):
+                        try:
+                            self._calar = subprocess.Popen(calar, stderr=subprocess.DEVNULL)
+                        except FileNotFoundError:
+                            continue
+                        kod = self._calar.wait()
+                        self._calar = None
+                        if kod == 0 or self._sus.is_set():
+                            break
+            return
         subprocess.run(["spd-say", "-l", "tr", "-w", metin], stderr=subprocess.DEVNULL)

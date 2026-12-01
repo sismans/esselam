@@ -7,7 +7,7 @@ SURUM="$(python3 -c "import sys; sys.path.insert(0, '$KOK'); import ayarlar; pri
 GECICI="$(mktemp -d)"
 trap 'rm -rf "$GECICI"' EXIT
 mkdir -p "$GECICI/esselam/simgeler" "$KOK/dist"
-cp "$KOK"/{esselam,yildiz,ses,komutlar,ayarlar,ajanda,yetenekler,simge_tasarim}.py \
+cp "$KOK"/{esselam,yildiz,ses,komutlar,ayarlar,ajanda,yetenekler,ogrenme,simge_tasarim}.py \
    "$KOK"/{kur.sh,kaldir.sh,README.md} "$GECICI/esselam/"
 cp "$KOK"/simgeler/esselam-*.png "$GECICI/esselam/simgeler/"
 cp -r "$KOK/gnome-eklentisi" "$GECICI/esselam/"

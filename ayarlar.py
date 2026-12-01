@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 UYGULAMA_ADI = "Esselam"
-SURUM = "0.8.0"
+SURUM = "0.9.0"
 HAKKINDA = "Süleyman Şişman tarafından insanlık yararına Pardus için hazırlanmıştır."
 
 _veri = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
@@ -75,6 +75,7 @@ VARSAYILAN = {
     "sehir": "",              # hava durumu ve namaz vakitleri için
     "kisayollar": VARSAYILAN_KISAYOLLAR,
     "gelismis_anlama": True,  # Whisper ile ikinci dinleme
+    "film_akilli": True,      # film/video çalarken: dinlerken sesini kıs, seçici uyan, filmi bölme
 }
 
 

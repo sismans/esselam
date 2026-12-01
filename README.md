@@ -141,14 +141,27 @@ kurar. **Kurulumdan ya da güncellemeden sonra bir kez oturumu kapatıp açın.*
 | "…bilmece sor", "…akşama ne pişirsem?" | Bilmece (cevabını sonra sorabilirsiniz), yemek önerisi | gerekmez |
 | "…çöp kutusunu aç", "…ekranı kilitle", "…oturumu kapat" (önce sorar), "…bilgisayarı uyut" | | gerekmez |
 
-### Sohbeti hatırlar, emin olmayınca sorar
-- "…bir daha" / "…tekrar": son komutu yeniden yapar (zar yeniden atılır, saat yeniden söylenir).
-- "…ne dedin?": son cevabı tekrarlar.
-- "…onu kapat": az önce açılan ya da önünüzdeki pencereyi kapatır.
-- Yarım yamalak duyduğu bir cümleyi bildiği komutlara benzetir: çok benziyorsa yapar
-  ("pencereler değştir" → pencereleri değiştirir); biraz benziyorsa **"Şunu mu dediniz?"** diye sorar,
-  "evet" derseniz yapar. Kapatma ve silme gibi işlerde her zaman sorar.
-- Sesli cevap vermeyen işlerde (pencere değiştirmek gibi) camda "✓ anladığı komut" yazar.
+### Sizi öğrenir, sohbeti hatırlar
+- **Düzeltmelerden öğrenir:** yarım yamalak duyduğu bir cümleyi bildiği komutlara benzetir; çok benziyorsa
+  yapar, biraz benziyorsa **"Şunu mu dediniz?"** diye sorar. "Evet" derseniz o söyleyişinizi öğrenir ve bir
+  dahakine sormadan yapar; "hayır" derseniz o öneriyi bir daha yapmaz. Kapatma ve silme işlerinde her zaman sorar.
+- "…yanlış anladın": son öğrendiğini unutur. "…neler öğrendin?", "…öğrendiklerini unut".
+- **Sesimi tanı:** "Esselam, sesimi tanı" deyin (ya da Ayarlar → Öğrenme ve komutlarım). Camda sırayla sık
+  kullanılan komutlar çıkar, siz okursunuz; yanlış duyduklarını sizin söyleyişinize göre öğrenir (~2 dakika).
+- **Kendi komutlarınız:** "Esselam, film modu dediğimde sesi yüzde otuz yap ve rahatsız etme modunu aç sonra
+  masaüstünü göster" deyin; artık "Esselam, film modu" demeniz yeter. Adım adım da öğretebilirsiniz:
+  "…yeni komut öğret" → adını söyleyin → ne yapacağını söyleyin. "…kendi komutlarım neler?",
+  "…film modu komutunu sil". Ayarlar → Öğrenme ve komutlarım'dan da eklenir, düzenlenir.
+- "…bir daha" / "…tekrar": son komutu yeniden yapar. "…ne dedin?": son cevabı tekrarlar. "…onu kapat".
+- Sesli cevap vermeyen işlerde camda "✓ anladığı komut" yazar.
+
+### Film ya da video izlerken
+- "Esselam" dediğinizde çalan filmin/müziğin sesini kısar, iş bitince eski düzeyine getirir
+  (yalnızca çalan uygulamanın sesi; bilgisayarın genel sesi değişmez).
+- Film çalarken yalnızca cümlenin başında açıkça söylenen "Esselam" ile uyanır; filmdeki "selam"lara kanmaz.
+  Anlamadığı bir şey olursa "anlayamadım" diye filmi bölmez, sessizce geri çekilir.
+- Uzun bir cevabı okurken **cama dokunun** ya da **"sus artık" / "yeter" / "tamam tamam"** deyin, hemen susar.
+- Ayarlar → Öğrenme ve komutlarım'dan kapatılabilir.
 
 ### Simge
 Simge `simge_tasarim.py` ile çizilir; kurulan simge `simgeler/esselam-*.png` dosyalarıdır.
