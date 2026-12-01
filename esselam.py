@@ -235,8 +235,9 @@ def calistir():
                 onay, self.bekleyen_onay = self.bekleyen_onay, None
                 m = komutlar.sadelestir(metin + " " + (alternatif or ""))
                 if any(e in m for e in EVET) and "hayır" not in m:
-                    onay()
-                    self._cevapla(komutlar.Cevap("Tamam."))
+                    sonuc = onay()
+                    # "…mi dediniz?" sorusunda onay, yapılacak asıl cevabı döndürür
+                    self._cevapla(sonuc if isinstance(sonuc, komutlar.Cevap) else komutlar.Cevap("Tamam."))
                 else:
                     self._cevapla(komutlar.Cevap("Peki, vazgeçtim."))
                 return
@@ -252,13 +253,18 @@ def calistir():
         def _cevapla(self, cevap):
             if cevap.eylem:
                 try:
-                    cevap.eylem()
+                    sonuc = cevap.eylem()
+                    if isinstance(sonuc, str) and sonuc.strip():
+                        cevap.soz = sonuc          # ör. seçili yazıyı okuma: söylenecek şey işin sonucudur
                 except Exception as hata:
                     print("Eylem hatası:", hata)
+            self._hatirla(cevap)
             if cevap.onay:
                 self.bekleyen_onay = cevap.onay
             if cevap.soz:
                 self.pencere.durum_yaz(yazi=cevap.soz, cevap=True)
+            elif cevap.metin:
+                self.pencere.durum_yaz(yazi=f"✓ {cevap.metin}", cevap=True)
             if cevap.kapan:
                 self.konus(cevap.soz, sonra=lambda: GLib.idle_add(self.uygulama.quit))
                 return False
@@ -270,6 +276,19 @@ def calistir():
             else:
                 sonra()
             return False
+
+        def _hatirla(self, cevap):
+            """'bir daha', 'ne dedin', bilmecenin cevabı için son konuşmayı sakla."""
+            son = komutlar.SON
+            bilmece = getattr(cevap, "bilmece", None)
+            if bilmece is not None:
+                son["bilmece"] = bilmece or None
+            if cevap.soz:
+                son["soz"] = cevap.soz
+            m = komutlar.sadelestir(cevap.metin or "")
+            if m and not cevap.onay and komutlar.anlasildi(cevap) and \
+                    m not in komutlar.TEKRAR_YAP and m not in komutlar.NE_DEDIN:
+                son["komut"] = cevap.metin
 
         # ---------------------------------------------- yardımcılar
         def _hitap(self):

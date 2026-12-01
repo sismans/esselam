@@ -125,6 +125,9 @@ SITELER = {
     "millet": (["millet kütüphanesi", "millet kütüphanesini", "kütüphane", "kütüphaneyi", "kütüphaneye"],
                "https://www.mk.gov.tr", "Millet Kütüphanesi'ni"),
     "diyanet": (["diyanet", "diyaneti", "diyanete", "diyanetin"], "https://www.diyanet.gov.tr", "Diyanet'i"),
+    "kuran": (["kuran", "kuranı", "kuranıkerim", "kuranı kerim", "mushaf", "mushafı"],
+              "https://kuran.diyanet.gov.tr/mushaf", "Kur'an-ı Kerim'i"),
+    "radyo": (["radyo", "radyoyu", "radyolar", "radyoları"], "https://www.trtdinle.com/radyolar", "radyoları"),
 }
 
 BILINEN_UYGULAMA = {
@@ -244,7 +247,19 @@ def komut_kaliplari():
     |kopyala|yapıştır|hepsini seç|tümünü seç|dosyayı kaydet|yazdır
     |zar at|iki zar at|yazı tura at|bir sayı tut|fıkra anlat|bir fıkra anlat|espri yap|diskte ne kadar yer var
     |ne kadar boş yer var|bellek ne durumda|bilgisayar ne zamandır açık|internet var mı|internete bağlı mıyım
-    |internet çalışıyor mu|çöp kutusunu aç|oturumu kapat|çıkış yap|ekranı kilitle""".replace("\n", "").split("|")
+    |internet çalışıyor mu|çöp kutusunu aç|oturumu kapat|çıkış yap|ekranı kilitle
+    |bir daha|tekrar|ne dedin|tekrar söyle|şunu yaz|bunu yaz|seçili yazıyı oku|seçtiğim yazıyı oku|bunu oku
+    |şunu oku|kopyaladığımı oku|panodakini oku|sesi yüzde elli yap|sesi yarıya indir|sesi sonuna kadar aç
+    |kilometre kaç mil|kaç santim|kaç gram|kaç litre|kaç derece|yılbaşına kaç gün var|kaç gün kaldı
+    |kaç gün sonra|hangi güne denk geliyor|kaç yaşında|kronometreyi başlat|kronometreyi durdur
+    |kronometre kaç oldu|kıble ne tarafta|kıble nerede|ay hangi evrede|bu gece dolunay mı|haberleri oku
+    |haberleri söyle|gündemde ne var|son dakika|ne demek|kelimesinin anlamı|dosyasını aç|klasörünü aç
+    |müziklerimi çal|müzik çal|hangi programlar açık|açık pencereler|ekran kaydını başlat|ekran kaydını durdur
+    |yazı boyutunu büyüt|yazı boyutunu küçült|yazılar çok küçük|büyüteci aç|büyüteci kapat
+    |ekran okuyucuyu aç|ekran okuyucuyu kapat|rahatsız etme modunu aç|rahatsız etme modunu kapat
+    |bildirimleri aç|duvar kağıdını değiştir|bilgisayarın sıcaklığı kaç|bilmece sor|cevabı ne
+    |akşama ne pişirsem|bugün ne yesek|radyo aç|kuranı kerimi aç|kuran aç|listeye ekle|alışveriş listesine ekle
+    |alışveriş listemi oku|listemde ne var|listeden çıkar|listeyi temizle""".replace("\n", "").split("|")
     for ad in ("playstation", "playstation üç", "playstation iki", "pleystation", "ps üç", "nintendo",
                "switch", "xbox", "minecraft"):
         kalip += [f"{ad} emülatöründen çık", f"{ad} emülatörünü kapat", f"{ad} oyununu kapat",
@@ -640,6 +655,11 @@ class Cevap:
     def __init__(self, soz, eylem=None, kapan=False, gizlen=False, devam_dinle=False, onay=None):
         self.soz, self.eylem, self.onay = soz, eylem, onay
         self.kapan, self.gizlen, self.devam_dinle = kapan, gizlen, devam_dinle or onay is not None
+        self.metin = None          # anlaşılan komut (ekranda gösterilir, "bir daha" için saklanır)
+
+
+# Son konuşma (yalnızca esselam.py yazar; anla() sadece okur): "bir daha", "ne dedin", bilmecenin cevabı
+SON = {"komut": None, "soz": None, "bilmece": None}
 
 
 def konu_cikar(kelimeler, haric=()):
@@ -1040,16 +1060,16 @@ def kapatma_anla(m, k, ayar):
 # ---------------------------------------------------------------- pencere, sekme ve sayfa kısayolları
 SIRA_SOZ = {"birinci": 1, "ilk": 1, "ikinci": 2, "üçüncü": 3, "dördüncü": 4, "beşinci": 5, "altıncı": 6,
             "yedinci": 7, "sekizinci": 8}
-BU_SOZ = set("""bu şu bunu şunu buna aktif etkin açık önümdeki öndeki şimdiki mevcut şuanki şu an üstteki en son
+BU_SOZ = set("""bu şu o bunu şunu onu buna aktif etkin açık önümdeki öndeki şimdiki mevcut şuanki şu an üstteki en son
 pencere penceresi penceresini pencereyi uygulamayı programı uygulama program uygulamasını""".split())
 HEPSI_SOZ = ("bütün", "tüm", "hepsini", "hepsi", "tümünü", "tamamını", "her")
 GECIS_KOK = ("değiş", "diğer", "başka", "öbür", "sonraki", "önceki", "geçiş", "sıradaki")
 
 
-def _yeni_eklenti(y):
+def _yeni_eklenti(y, yontem="Tus"):
     """Yeni pencere komutları için eklenti hazır değilse söylenecek cevap; hazırsa None."""
     try:
-        if y.eklenti_yontemi_var("Tus"):
+        if y.eklenti_yontemi_var(yontem):
             return None
     except y.EklentiYok:
         return _eklenti_gerek()
@@ -1122,7 +1142,7 @@ def kisayol_anla(m, k, ayar):
         return Cevap("Bütün pencereleri kapatayım mı? Kaydedilmemiş bir işiniz varsa uygulamalar size sorar. "
                      "Evet ya da hayır deyin.", onay=y.hepsini_kapat)
     # --- önümdeki pencereyi kapat: "pencereyi kapat", "aktif pencereyi kapat", "bunu kapat"
-    if kapat and (pencere or any(w in ("bunu", "şunu", "bu", "şu") for w in k)) and \
+    if kapat and (pencere or any(w in ("bunu", "şunu", "onu", "bu", "şu") for w in k)) and \
             all(w in BU_SOZ or w in DOLGU or w in KAPATMA_AT or w.startswith(KAPATMA_KOK) for w in k):
         return yap(lambda: y.etkin_pencere("kapat"))
 
@@ -1170,7 +1190,8 @@ def kisayol_anla(m, k, ayar):
             return tus("End" if en else "Page_Down")
         if any(w.startswith(("yukarı", "üst")) for w in k) or (en and any(w.startswith("baş") for w in k)):
             return tus("Home" if en else "Page_Up")
-    yazi = any(w.startswith(("yazı", "sayfa", "harf")) for w in k)
+    yazi = any(w.startswith(("yazı", "sayfa", "harf")) for w in k) and \
+        not any(w.startswith(("boyut", "bilgisayar", "ekrandaki", "bütün", "sistem", "tip")) for w in k)
     if any(w.startswith("yakınlaştır") for w in k) or (yazi and any(w.startswith("büyüt") for w in k)):
         return tus("ctrl+KP_Add")
     if any(w.startswith("uzaklaştır") for w in k) or (yazi and any(w.startswith("küçült") for w in k)):
@@ -1178,7 +1199,7 @@ def kisayol_anla(m, k, ayar):
     if yazi and any(x in m for x in ("normal boyut", "eski boyut", "eski haline", "sıfırla")):
         return tus("ctrl+0")
     if len(k) <= 3:
-        if any(w.startswith("kopyala") for w in k):
+        if any(w.startswith("kopyala") for w in k) and not any(w.startswith("oku") for w in k):
             return tus("ctrl+c")
         if any(w.startswith("yapıştır") for w in k):
             return tus("ctrl+v")
@@ -1188,6 +1209,345 @@ def kisayol_anla(m, k, ayar):
             return tus("ctrl+p")
         if any(w.startswith(("dosya", "belge", "değişiklik")) for w in k) and any(w.startswith("kaydet") for w in k):
             return tus("ctrl+s", "Kaydediyorum.")
+    return None
+
+
+
+# ---------------------------------------------------------------- bağlam: "bir daha", "ne dedin", "cevabı ne"
+TEKRAR_YAP = {"bir daha", "bir daha yap", "tekrar", "tekrar yap", "tekrarla", "yine", "yine yap", "aynısını yap",
+              "bir kere daha", "bir kez daha", "biraz daha", "daha", "bir tane daha", "yap bir daha", "tekrar et"}
+NE_DEDIN = {"ne dedin", "ne dediniz", "anlamadım", "duyamadım", "duymadım", "bir daha söyle", "tekrar söyle",
+            "tekrar söyler misin", "yine söyle", "ne", "efendim", "tekrar eder misin", "bir daha söyler misin"}
+
+
+def baglam_anla(m, k, ayar):
+    bilmece = SON["bilmece"]
+    if bilmece and time.time() - bilmece[1] > 300:
+        bilmece = None                      # beş dakikadan eski bilmece unutulur
+    if bilmece and len(k) <= 4 and any(x in m for x in ("cevab", "bilemedim", "bilmiyorum", "pes", "bulamadım",
+                                                         "söyle bakalım")):
+        c = Cevap(f"Cevabı: {bilmece[0]}")
+        c.bilmece = ""
+        return c
+    if bilmece and len(k) <= 3 and m not in TEKRAR_YAP and m not in NE_DEDIN:
+        dogru = harfsiz(kucult(bilmece[0])).split()
+        if dogru and any(benzer(w, dogru[0], 0.8) or w.startswith(dogru[0][:4]) for w in harfsiz(m).split()):
+            c = Cevap(f"Bildiniz! Cevap: {bilmece[0]}")
+            c.bilmece = ""
+            return c
+    if m in NE_DEDIN:
+        return Cevap(SON["soz"] or "Henüz bir şey söylemedim.")
+    if m in TEKRAR_YAP:
+        if SON["komut"]:
+            c = anla(SON["komut"], ayar)
+            c.metin = SON["komut"]
+            return c
+        return Cevap("Neyi tekrarlayayım? Henüz bir şey yapmadım.")
+    return None
+
+
+# ---------------------------------------------------------------- alışveriş listesi
+LISTE = r"(?:alışveriş )?liste(?:m|me|ye|sine|mize|yi|mi|si|de|mde|sinde|den|mden|sinden)?"
+
+
+def _ogeler(metin):
+    parca = re.split(r",| ve | ile ", f" {metin} ")
+    return [p.strip() for p in parca if p.strip() and p.strip() not in ("bir", "biraz", "de", "da")]
+
+
+def liste_anla(m, k):
+    if not any(w.startswith("liste") for w in k):
+        return None
+    import yetenekler as y
+    r = re.search(rf"^(?:{LISTE} )?(.+?) (?:{LISTE} )?(?:ekle|yaz|kaydet|koy)\w*$", m)
+    if r and ("liste" in m) and not r.group(1).startswith("liste"):
+        ogeler = _ogeler(re.sub(rf"\b{LISTE}\b", " ", r.group(1)))
+        if ogeler:
+            yazi = ", ".join(ogeler)
+            return Cevap(f"Alışveriş listesine ekledim: {yazi}.", lambda: y.liste_ekle(ogeler))
+    r = re.search(rf"(?:{LISTE} )?(.+?) (?:{LISTE} )?(?:çıkar|sil|kaldır|at)\w*$", m)
+    if r and any(w.startswith(("listeden", "listemden", "listesinden")) for w in k):
+        oge = re.sub(rf"\b{LISTE}\b", " ", r.group(1)).strip()
+        liste = y.liste_oku()
+        bul = next((o for o in liste if benzer(o, oge, 0.8) or o in oge), None)
+        if not bul:
+            return Cevap(f"Listede {oge} yok.")
+        return Cevap(f"{bul} listeden çıktı.", lambda: y.liste_cikar(bul))
+    if any(x in m for x in ("temizle", "boşalt", "hepsini sil", "listeyi sil", "listemi sil")):
+        return Cevap("Alışveriş listesinin hepsini sileyim mi? Evet ya da hayır deyin.",
+                     onay=lambda: y.liste_yaz([]))
+    if any(w.startswith(("oku", "söyle", "ne", "neler", "göster")) for w in k) or len(k) <= 2:
+        liste = y.liste_oku()
+        if not liste:
+            return Cevap("Alışveriş listeniz boş. Eklemek için: Esselam, listeye ekmek ekle deyin.")
+        return Cevap(f"Listenizde {len(liste)} şey var: " + ", ".join(liste) + ".")
+    return None
+
+
+# ---------------------------------------------------------------- dikte: "şunu yaz: ..."
+DIKTE_ENGEL = ("tatil", "saati", "mevsim", "ayı", "geldi", "gelince", "günü", "aylar")
+
+
+def dikte_anla(metin, m):
+    r = re.match(r"^(?:esselam[\s,]*)?(şunu |bunu |aşağıdakini )?yaz(?:ar mısın|ar mısınız|sana|ın)?\b[\s:,.-]*(.*)$",
+                 metin.strip(), re.I | re.S)
+    if not r or not r.group(2).strip():
+        return None
+    yazi = r.group(2).strip()
+    ilk = kucult(yazi.split()[0]).strip(".,!?")
+    if not r.group(1) and (len(yazi.split()) < 2 or ilk.startswith(DIKTE_ENGEL)):
+        return None
+    if r.group(1) is None and re.match(r"^(takvim|ajanda|not|deftere|listeye)", kucult(yazi)):
+        return None
+    yazi = re.sub(r"\s*\b(yeni satır|alt satır|satır başı)\b\s*", "\n", yazi, flags=re.I)
+    import yetenekler as y
+    hata = _yeni_eklenti(y, "Yaz")
+    if hata:
+        return hata
+    return Cevap("", lambda: y.yaz(yazi))
+
+
+# ---------------------------------------------------------------- yeni yetenekler
+AY_ADI = {a.lower(): i + 1 for i, a in enumerate("Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim "
+                                                  "Kasım Aralık".split())}
+
+
+def _tarih_soyle(t):
+    return f"{t.day} {AYLAR[t.month - 1]} {t.year} {GUNLER[t.weekday()]}"
+
+
+def _ay_bul(k):
+    for i, w in enumerate(k):
+        for ad, no in AY_ADI.items():
+            if w.startswith(ad[:3]) and (w.startswith(ad) or len(w) <= len(ad) + 4):
+                return i, no
+    return None, None
+
+
+def yeni_yetenekler(m, k, ayar, hitap):
+    import yetenekler as y
+    bugun = datetime.date.today()
+
+    # --- ses düzeyi: "sesi yüzde 50 yap", "sesi yarıya indir", "sesi sonuna kadar aç"
+    if any(w in ("ses", "sesi", "sesini") for w in k):
+        yuzde = None
+        r = re.search(r"\b(\d{1,3})\b", m)
+        if "sonuna kadar" in m or "en yüksek" in m or "fulle" in m or "tam aç" in m:
+            yuzde = 100
+        elif "yarı" in m:
+            yuzde = 50
+        elif "en kısık" in m or "en düşük" in m or "en az" in m:
+            yuzde = 10
+        elif r and ("yüzde" in m or "yap" in k or "getir" in k or "ayarla" in m):
+            yuzde = int(r.group(1))
+        else:
+            sayi = [x for x in y.sayilari_oku(k) if not isinstance(x, str)]
+            if sayi and ("yüzde" in m or "yap" in k or "ayarla" in m):
+                yuzde = int(sayi[0])
+        if yuzde is not None and 0 <= yuzde <= 100:
+            return Cevap(f"Sesi yüzde {yuzde} yaptım.", lambda: y.ses_duzeyi_ayarla(yuzde))
+
+    # --- seçili yazıyı / panodakini oku
+    if any(w.startswith(("oku", "seslendir")) for w in k) and len(k) <= 6 and \
+            (any(w.startswith(("seç", "işaretle")) for w in k) or m in ("bunu oku", "şunu oku", "bunu sesli oku",
+                                                                        "şunu sesli oku", "oku bakalım")):
+        hata = _yeni_eklenti(y, "Secili")
+        if hata:
+            return hata
+
+        def oku():
+            metin = y.secili_yazi()
+            return y.okunacak(metin) if metin.strip() else "Seçili bir yazı bulamadım. Önce okunacak yeri fareyle seçin."
+        return Cevap("", oku)
+    if any(w.startswith(("pano", "kopyala")) for w in k) and any(w.startswith("oku") for w in k):
+        hata = _yeni_eklenti(y, "Pano")
+        if hata:
+            return hata
+        return Cevap("", lambda: y.okunacak(y.pano_yazisi()) or "Panoda bir yazı yok.")
+
+    # --- birim çevirme: "5 kilometre kaç mil", "100 fahrenhayt kaç derece"
+    if "kaç" in k or any(w.startswith(("çevir", "eder")) for w in k):
+        sonuc = y.birim_cevir(k)
+        if sonuc:
+            return Cevap(sonuc)
+
+    # --- tarih hesabı
+    r = re.search(r"(\w+(?: \w+)?) (gün|hafta|ay|yıl) (sonra|önce|sonrası|öncesi)", m)
+    if r and any(x in m for x in ("hangi gün", "ne gün", "günlerden", "tarih", "ayın kaçı", "neye denk",
+                                  "hangi tarih", "kaçı")):
+        sayi = [x for x in y.sayilari_oku(r.group(1).split()) if not isinstance(x, str)]
+        if sayi:
+            n = int(sayi[-1]) * (-1 if r.group(3).startswith("önce") else 1)
+            gun = {"gün": 1, "hafta": 7}.get(r.group(2))
+            if gun:
+                t = bugun + datetime.timedelta(days=n * gun)
+            else:
+                ay = bugun.month - 1 + n * (12 if r.group(2) == "yıl" else 1)
+                yil, ay = bugun.year + ay // 12, ay % 12 + 1
+                import calendar
+                t = datetime.date(yil, ay, min(bugun.day, calendar.monthrange(yil, ay)[1]))
+            return Cevap(f"{_tarih_soyle(t)}.")
+    if any(x in m for x in ("kaç gün", "kaç hafta", "ne kadar var", "ne kadar kaldı")) or \
+            ("hangi gün" in m and _ay_bul(k)[1]):
+        hedef = None
+        if any(w.startswith(("yılbaşı", "yeni yıl")) for w in k):
+            hedef = datetime.date(bugun.year + 1, 1, 1)
+        else:
+            i, ay = _ay_bul(k)
+            if ay:
+                gun = [x for x in y.sayilari_oku(k[:i]) if not isinstance(x, str)]
+                if gun and 1 <= gun[-1] <= 31:
+                    try:
+                        hedef = datetime.date(bugun.year, ay, int(gun[-1]))
+                    except ValueError:
+                        hedef = None
+                    if hedef and hedef < bugun and not any(x in m for x in ("geçti", "geçen", "geçmiş")):
+                        hedef = hedef.replace(year=bugun.year + 1)
+        if hedef:
+            fark = (hedef - bugun).days
+            if "hangi gün" in m or "denk" in m:
+                return Cevap(f"{_tarih_soyle(hedef)}.")
+            if fark == 0:
+                return Cevap("O gün bugün!")
+            if fark < 0:
+                return Cevap(f"{_tarih_soyle(hedef)} {-fark} gün önceydi.")
+            hafta = f", yani {fark // 7} hafta {fark % 7} gün" if fark >= 14 and fark % 7 else \
+                (f", yani tam {fark // 7} hafta" if fark >= 14 else "")
+            return Cevap(f"{_tarih_soyle(hedef)} için {fark} gün var{hafta}.")
+    r = re.search(r"\b(19\d\d|20\d\d)\b", m)
+    if r and any(x in m for x in ("kaç yaşında", "yaşı kaç", "kaç yaş", "yaşındayım", "yaşında olur")):
+        yas = bugun.year - int(r.group(1))
+        return Cevap(f"{r.group(1)} doğumlu biri bu yıl {yas} yaşına girer; doğum günü geçmediyse {yas - 1} yaşındadır.")
+
+    # --- kronometre
+    if any(w.startswith("kronometre") for w in k):
+        gecen = y.kronometre_gecen()
+        if any(w.startswith(("başla", "çalıştır", "aç", "sıfırla", "kur")) for w in k):
+            return Cevap("Kronometreyi başlattım. Durdurmak için: Esselam, kronometreyi durdur.", y.kronometre_baslat)
+        if any(w.startswith(("durdur", "bitir", "kapat", "dur")) for w in k):
+            if not y.KRONOMETRE["baslangic"]:
+                return Cevap("Kronometre çalışmıyor." if not gecen else f"Kronometre {y.sure_metni(gecen)}da durmuştu.")
+            return Cevap(f"Kronometreyi durdurdum: {y.sure_metni(gecen)}.", y.kronometre_durdur)
+        if not gecen:
+            return Cevap("Kronometre çalışmıyor. Başlatmak için: Esselam, kronometreyi başlat.")
+        return Cevap(f"Kronometre {y.sure_metni(gecen)} gösteriyor.")
+
+    # --- kıble, ay
+    if any(w.startswith("kıble") for w in k):
+        yer = y.konum(ayar)
+        if not yer:
+            return _konum_iste(hitap)
+        return Cevap(y.kible_soyle(*yer))
+    if ("ay" in k and any(x in m for x in ("evre", "hilal", "dolunay", "nasıl", "durumu", "hangi"))) or \
+            "dolunay" in m or "ayın evresi" in m or "ay dede" in m:
+        ad, isik = y.ay_evresi()
+        return Cevap(f"Bu gece ay {ad} hâlinde, yüzeyinin yaklaşık yüzde {isik} kadarı aydınlık.")
+
+    # --- haberler (okuma; "haberleri aç" siteyi açar)
+    if (any(w.startswith("haber") for w in k) and not any(w in ("aç", "gir", "açar") for w in k) and
+            any(x in m for x in ("oku", "söyle", "anlat", "neler", "ne var", "var mı", "son", "bugün"))) or \
+            "gündem" in m or "manşet" in m or "son dakika" in m:
+        try:
+            basliklar = y.haber_basliklari(5)
+        except OSError:
+            return Cevap("Haberler için internete bağlanamadım.")
+        if not basliklar:
+            return Cevap("Şu an haber başlıklarını alamadım.")
+        return Cevap("TRT Haber manşetleri: " + ". ".join(b.rstrip(".") for b in basliklar) + ".")
+
+    # --- sözlük: "tevazu ne demek", "hasbelkader kelimesinin anlamı"
+    r = re.search(r"^(.+?) (?:kelimesi(?:nin)? |sözcüğü(?:nün)? |ne )?(?:ne demek(?:tir)?|anlamı ne(?:dir)?|"
+                  r"anlamı|manası ne|manası|ne anlama gelir)\b", m)
+    if r:
+        kelime = re.sub(r"\b(kelimesi|kelimesinin|sözcüğü|sözcüğünün|tdk|sözlükte)\b", "", r.group(1)).strip()
+        if kelime and len(kelime.split()) <= 3:
+            try:
+                anlam = y.tdk_anlam(kelime)
+            except (OSError, ValueError):
+                return Cevap("Sözlüğe bakmak için internete bağlanamadım.")
+            return Cevap(anlam or f"TDK sözlüğünde {kelime} diye bir kelime bulamadım.")
+
+    # --- dosya bul / aç: "vize dosyasını aç", "Enerji Görünümü klasörünü bul"
+    r = re.search(r"^(.+?) (?:adlı |isimli )?(dosya|belge|klasör|resim|fotoğraf)\w* (?:\w+ )?(aç|bul|göster)\w*", m)
+    if r and r.group(1) not in ("indirilenler", "belgeler", "masaüstü", "resimler", "müzik", "videolar"):
+        ad = re.sub(r"\b(belgelerde|belgelerimde|bilgisayarda|bilgisayardaki|benim|şu|bu)\b", "", r.group(1)).strip()
+        if ad:
+            yol = y.dosya_bul(ad)
+            if not yol:
+                return Cevap(f"Adında {ad} geçen bir dosya bulamadım.")
+            return Cevap(f"{yol.name} açılıyor.", lambda: y.dosya_ac(yol))
+
+    # --- bilgisayardaki müzikler
+    if any(x in m for x in ("müziklerimi", "şarkılarımı", "bilgisayardaki müzik", "bilgisayardaki şarkı",
+                            "müzik çal", "şarkı çal", "rastgele şarkı", "müzik dinlet")) and "youtube" not in m:
+        dosyalar = y.muzik_listesi()
+        if not dosyalar:
+            return Cevap("Müzik klasörünüzde şarkı bulamadım. İsterseniz: Esselam, radyo aç deyin.")
+        return Cevap(f"Müzik klasörünüzden {len(dosyalar)} şarkıyı karışık çalıyorum.", lambda: y.muzik_cal(dosyalar))
+
+    # --- açık pencereler
+    if any(x in m for x in ("hangi pencere", "hangi program", "hangi uygulama", "neler aç", "açık pencere",
+                            "açık program", "açık uygulama", "kaç pencere", "kaç program", "kaç uygulama")) and \
+            not any(w.startswith(("kapat", "değiş", "geç")) for w in k):
+        try:
+            acik = y.pencere_listesi()
+        except y.EklentiYok:
+            return _eklenti_gerek()
+        adlar = list(dict.fromkeys(p["uygulama"] or p["baslik"] for p in acik if p.get("uygulama") != "Esselam"))
+        if not adlar:
+            return Cevap("Şu an açık bir pencere yok.")
+        return Cevap(f"{len(adlar)} uygulama açık: " + ", ".join(adlar) + ".")
+
+    # --- ekran kaydı (GNOME'un kendi kaydedicisi)
+    if "ekran" in m and any(w.startswith(("kayd", "kayıt", "video")) for w in k) and "görüntüsü" not in m:
+        hata = _yeni_eklenti(y)
+        if hata:
+            return hata
+        durdur = any(w.startswith(("durdur", "bitir", "kapat")) for w in k)
+        return Cevap("" if durdur else "Ekran kaydını başlatıyorum. Bitirmek için yine aynı şeyi söyleyin.",
+                     lambda: y.tus("ctrl+shift+alt+r"))
+
+    # --- görme kolaylığı ve rahatsız etme
+    kapat = any(w.startswith(("kapat", "kapa", "durdur", "iptal")) for w in k)
+    if any(x in m for x in ("yazı boyutu", "yazı tipi", "bilgisayarın yazı", "ekrandaki yazı", "bütün yazı",
+                            "sistem yazı", "harfleri büyüt", "harfleri küçült", "yazılar çok küçük",
+                            "yazılar çok büyük")):
+        yon = ("normal" if any(x in m for x in ("normal", "eski", "sıfırla")) else
+               "kucult" if any(x in m for x in ("küçült", "çok büyük", "azalt")) else "buyut")
+        return Cevap({"normal": "Yazı boyutunu normale döndürdüm.", "kucult": "Yazıları biraz küçülttüm.",
+                      "buyut": "Yazıları biraz büyüttüm."}[yon], lambda: y.yazi_boyutu(yon))
+    if any(w.startswith(("büyüteç", "büyüteci")) for w in k) or "ekran büyüteci" in m:
+        return Cevap("Büyüteci kapattım." if kapat else "Büyüteci açtım. Kapatmak için: Esselam, büyüteci kapat.",
+                     lambda: y.buyutec(not kapat))
+    if "ekran okuyucu" in m or "orca" in k:
+        return Cevap("Ekran okuyucuyu kapattım." if kapat else "Ekran okuyucuyu açıyorum.",
+                     lambda: y.ekran_okuyucu(not kapat))
+    if "rahatsız etme" in m or "bildirimleri" in m or "sessiz mod" in m:
+        if kapat and "rahatsız etme" in m or any(x in m for x in ("bildirimleri aç", "bildirimleri göster")):
+            return Cevap("Bildirimler yeniden açık.", lambda: y.rahatsiz_etme(False))
+        return Cevap("Rahatsız etme modunu açtım; bildirimler ekrana gelmeyecek.", lambda: y.rahatsiz_etme(True))
+    if "duvar kağıdı" in m or "duvar kâğıdı" in m or "arka plan resmi" in m or "masaüstü resmi" in m:
+        return Cevap("Resimler klasörünüzden yeni bir duvar kâğıdı seçtim.",
+                     lambda: y.duvar_kagidi_degistir() or None)
+
+    # --- bilgisayar sıcaklığı
+    if any(x in m for x in ("sıcaklığı", "ısındı mı", "kaç derece bilgisayar", "işlemci ısı", "fazla ısın")) and \
+            "bilgisayar" in m or "işlemci sıcaklığı" in m:
+        derece = y.bilgisayar_sicakligi()
+        if derece is None:
+            return Cevap("Bu bilgisayarın sıcaklığını okuyamadım.")
+        durum = "gayet normal" if derece < 70 else "biraz sıcak" if derece < 85 else "çok sıcak, havalandırmasına bakın"
+        return Cevap(f"İşlemci {round(derece)} derece, {durum}.")
+
+    # --- bilmece, yemek önerisi
+    if any(w.startswith("bilmece") for w in k):
+        soru, cevap_ = random.choice(y.BILMECELER)
+        c = Cevap(soru + " Bilemezseniz: cevabı ne, deyin.", devam_dinle=True)
+        c.bilmece = (cevap_, time.time())
+        return c
+    if ("yemek" in m or "akşama" in m or "öğlene" in m) and any(x in m for x in ("ne pişir", "ne yesek", "ne yapsam",
+                                                                               "ne yiyelim", "öner", "ne yapayım")):
+        return Cevap(f"Bugün {random.choice(y.YEMEKLER)} olabilir. Afiyet olsun.")
     return None
 
 
@@ -1209,7 +1569,7 @@ def yetenek_anla(m, k, ayar, hitap):
     kapat = any(w.startswith(("kapat", "kapa")) for w in k)
 
     # --- pencereler: "Chrome penceresini aktif pencere yap", "YouTube'a geç", "pencereyi büyüt"
-    cevap = kisayol_anla(m, k, ayar) or pencere_anla(m, k, ayar, y)
+    cevap = kisayol_anla(m, k, ayar) or pencere_anla(m, k, ayar, y) or yeni_yetenekler(m, k, ayar, hitap)
     if cevap:
         return cevap
 
@@ -1477,6 +1837,9 @@ def anla(metin, ayar):
     ara = icinde(k, ARAMA, 0.9)
     izle = icinde(k, IZLE, 0.9)
 
+    cevap = baglam_anla(m, k, ayar) or liste_anla(m, k) or dikte_anla(metin, m)
+    if cevap:
+        return cevap
     # --- "dosyayı kaydet" bir belge kısayoludur, takvim kaydı değil
     if re.fullmatch(r"(?:bu )?(?:dosyayı|belgeyi|değişiklikleri|sayfayı) kaydet(?: et)?", m):
         return kisayol_anla(m, k, ayar)
@@ -1592,7 +1955,7 @@ def anla(metin, ayar):
         return Cevap("Google'ı açıyorum.", lambda: tarayici_ac("https://www.google.com", ayar))
 
     # --- ses
-    if "ses" in k or "sesi" in k or "sesini" in k:
+    if any(w in ("ses", "sesi", "sesini", "sesler", "sesleri", "seslerini", "sesin") for w in k):
         if any(x in m for x in ("aç", "yükselt", "artır", "arttır")):
             return Cevap("Sesi açtım.", lambda: ses_ayari("artir"))
         if any(x in m for x in ("kıs", "azalt", "düşür", "alçalt")):
@@ -1655,7 +2018,9 @@ def anla(metin, ayar):
                      "takvime yazar, alarm ve hatırlatma kurarım. Hava durumunu, namaz vakitlerini, döviz "
                      "kurunu ve altın fiyatını söylerim, hesap yaparım, Vikipedi'den bilgi okurum, not alırım. Müziği durdurur, "
                      "sesi, parlaklığı, Wi-Fi'ı ayarlarım. Pencereleri ve internet sekmelerini değiştirir, kapatırım; "
-                     "oyunları açıp kapatırım. Zar atar, fıkra anlatırım. Mesela: Esselam, öğle ezanı ne zaman?")
+                     "oyunları açıp kapatırım. Söylediğinizi yazarım, seçtiğiniz yazıyı okurum. Alışveriş listesi tutarım, "
+                     "kelime anlamı, haber, kıble, birim ve gün hesabı söylerim. Zar atar, fıkra anlatır, bilmece "
+                     "sorarım. Mesela: Esselam, öğle ezanı ne zaman?")
 
     # --- yalnızca bir uygulama adı ya da "Minecraft oynayalım / oyun oynamak istiyorum"
     kalan = [w for w in k if w not in DOLGU and not w.startswith(("oyna", "istiyo", "açalım", "lazım"))]
@@ -1670,6 +2035,8 @@ def anla(metin, ayar):
     cevap = akilli_cevap(metin, ad)
     if cevap:
         return Cevap(cevap)
+    if SON["bilmece"] and time.time() - SON["bilmece"][1] < 300 and len(k) <= 3:
+        return Cevap("Bilemediniz. Bir daha tahmin edin ya da: cevabı ne, deyin.", devam_dinle=True)
     return Cevap("Bunu henüz anlayamadım. Başka türlü söyler misiniz?", devam_dinle=True)
 
 
@@ -1682,11 +2049,37 @@ def anlasildi(cevap):
     return True
 
 
+_KALIPLAR = (0.0, [])
+RISKLI = ("kapat", "sil", "iptal", "temizle", "çık", "kapan", "boşalt", "yeniden başlat")
+
+
+def _kalip_listesi():
+    """Yakın komut aramak için bilinen komut cümleleri (60 sn önbellek)."""
+    global _KALIPLAR
+    if time.time() - _KALIPLAR[0] > 60:
+        liste = sorted({k for k in komut_kaliplari() if len(k) >= 6 and k != "[unk]" and " " in k})
+        _KALIPLAR = (time.time(), liste)
+    return _KALIPLAR[1]
+
+
+def yakin_komut(metin):
+    """Anlaşılamayan cümleye en çok benzeyen bilinen komut ve benzerlik oranı."""
+    m = sadelestir(metin)
+    if len(m) < 5 or len(m.split()) > 6:
+        return None, 0.0
+    bulunan = difflib.get_close_matches(m, _kalip_listesi(), n=1, cutoff=0.72)
+    if not bulunan or bulunan[0] == m:
+        return None, 0.0
+    return bulunan[0], difflib.SequenceMatcher(None, m, bulunan[0]).ratio()
+
+
 def anla_en_iyi(adaylar, ayar):
     """Aynı cümlenin iki ayrı duyuluşundan (Whisper ve hafif model) anlaşılanı seçer.
 
     Hafif modelin duyduğu, bilinen bir komut kalıbıyla birebir aynıysa ona öncelik verilir
     ("masaüstünü getir" gibi kısa komutlarda o daha isabetlidir); yoksa Whisper'ınki önce denenir.
+    İkisi de anlaşılamazsa en yakın bilinen komuta bakılır: çok yakınsa yapılır, biraz yakınsa
+    "Şunu mu dediniz?" diye sorulur.
     """
     adaylar = [a for a in adaylar if a and a.strip()]
     if not adaylar:
@@ -1697,8 +2090,22 @@ def anla_en_iyi(adaylar, ayar):
     for aday in adaylar:
         cevap = anla_coklu(aday, ayar)
         if anlasildi(cevap):
+            cevap.metin = cevap.metin or aday
             return cevap
         ilk = ilk or cevap
+    for aday in adaylar:
+        kalip, oran = yakin_komut(aday)
+        if not kalip:
+            continue
+        cevap = anla_coklu(kalip, ayar)
+        if not anlasildi(cevap):
+            continue
+        cevap.metin = kalip
+        if cevap.onay or (oran >= 0.88 and not any(r in kalip for r in RISKLI)):
+            return cevap
+        soru = Cevap(f"“{kalip}” mi dediniz? Evet ya da hayır deyin.", onay=lambda c=cevap: c)
+        soru.metin = kalip
+        return soru
     return ilk
 
 

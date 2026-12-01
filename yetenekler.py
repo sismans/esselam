@@ -946,3 +946,373 @@ FIKRALAR = [
     "Temel bilgisayar almış. Bir hafta sonra satıcıya gelmiş: Bunun klavyesi bozuk. "
     "Neden? Harfler karışık dizilmiş, alfabeyi bulana kadar akşam oluyor demiş.",
 ]
+
+
+# ---------------------------------------------------------------- dikte, seçili yazıyı okuma
+
+def yaz(metin):
+    """Söyleneni önümdeki pencereye yazar (eklenti sanal klavyeyle basar)."""
+    return _pencere_cagir("Yaz", "(s)", (metin,))
+
+
+def secili_yazi():
+    """Önümdeki pencerede seçili yazı ('' ise seçili bir şey yok)."""
+    return _pencere_cagir("Secili")
+
+
+def pano_yazisi():
+    return _pencere_cagir("Pano")
+
+
+def okunacak(metin, sinir=1200):
+    """Uzun yazıyı sesli okunabilir boya indirir (cümle sınırından keser)."""
+    metin = re.sub(r"\s+", " ", metin or "").strip()
+    if len(metin) <= sinir:
+        return metin
+    kes = metin[:sinir]
+    nokta = max(kes.rfind(". "), kes.rfind("! "), kes.rfind("? "))
+    return (kes[:nokta + 1] if nokta > sinir // 2 else kes) + " Devamı uzun, burada bırakıyorum."
+
+
+# ---------------------------------------------------------------- birim çevirme
+
+# (söyleyiş kökleri, birim türü, temel birime çarpan, okunuşu)
+BIRIMLER = [
+    (("kilometre", "km"), "uzunluk", 1000, "kilometre"), (("metre",), "uzunluk", 1, "metre"),
+    (("santim", "santimetre", "cm"), "uzunluk", 0.01, "santimetre"),
+    (("milimetre", "mm"), "uzunluk", 0.001, "milimetre"), (("mil",), "uzunluk", 1609.344, "mil"),
+    (("inç", "inch", "inc", "parmak"), "uzunluk", 0.0254, "inç"), (("ayak", "feet", "fit", "fut"), "uzunluk", 0.3048, "ayak"),
+    (("yarda", "yard"), "uzunluk", 0.9144, "yarda"), (("deniz mili",), "uzunluk", 1852, "deniz mili"),
+    (("ton",), "kütle", 1000, "ton"), (("kilogram", "kilo", "kg"), "kütle", 1, "kilogram"),
+    (("gram",), "kütle", 0.001, "gram"), (("pound", "libre", "paund"), "kütle", 0.45359237, "libre"),
+    (("ons",), "kütle", 0.028349523, "ons"),
+    (("litre",), "hacim", 1, "litre"), (("mililitre", "ml"), "hacim", 0.001, "mililitre"),
+    (("galon",), "hacim", 3.785411784, "galon"), (("bardak", "su bardağı"), "hacim", 0.2, "su bardağı"),
+    (("metrekare",), "alan", 1, "metrekare"), (("dönüm",), "alan", 1000, "dönüm"),
+    (("hektar",), "alan", 10000, "hektar"), (("dekar",), "alan", 1000, "dekar"),
+    (("kilometre saat", "km saat"), "hız", 1, "kilometre/saat"), (("mil saat",), "hız", 1.609344, "mil/saat"),
+    (("santigrat", "selsiyus", "celsius", "derece"), "sıcaklık", None, "derece"),
+    (("fahrenhayt", "fahrenheit", "fahrenayt", "farenhayt"), "sıcaklık", None, "Fahrenhayt"),
+    (("kelvin",), "sıcaklık", None, "Kelvin"),
+]
+
+
+def _birim_bul(kelimeler):
+    """Kelime dizisinde geçen birimleri sırasıyla bulur: [(konum, kayıt)]."""
+    bulunan, i = [], 0
+    while i < len(kelimeler):
+        for uzunluk in (2, 1):
+            parca = " ".join(kelimeler[i:i + uzunluk])
+            uyan = [(len(s), b) for b in BIRIMLER for s in b[0] if len(s.split()) == uzunluk and
+                    (parca == s or (parca.startswith(s) and len(parca) - len(s) <= 4 and
+                                    s not in ("mil", "ton", "ons", "fit")))]
+            kayit = max(uyan, key=lambda x: x[0])[1] if uyan else None
+            if kayit and not (kayit[0][0] == "mil" and parca not in ("mil", "mile", "mili", "milde", "milin")):
+                bulunan.append((i, kayit))
+                i += uzunluk
+                break
+        else:
+            i += 1
+    return bulunan
+
+
+def birim_cevir(kelimeler):
+    """'5 kilometre kaç mil', '100 fahrenhayt kaç derece' -> cevap metni ya da None."""
+    birimler = _birim_bul(kelimeler)
+    if len(birimler) < 2:
+        return None
+    (i1, b1), (_, b2) = birimler[0], birimler[1]
+    if b1[1] != b2[1] or b1 is b2:
+        return None
+    sayilar = [x for x in sayilari_oku(kelimeler[:i1]) if not isinstance(x, str)]
+    miktar = sayilar[-1] if sayilar else (0.5 if "yarım" in kelimeler[:i1] else 1)
+    if b1[1] == "sıcaklık":
+        c = {"derece": lambda x: x, "Fahrenhayt": lambda x: (x - 32) * 5 / 9,
+             "Kelvin": lambda x: x - 273.15}[b1[3]](miktar)
+        sonuc = {"derece": lambda x: x, "Fahrenhayt": lambda x: x * 9 / 5 + 32,
+                 "Kelvin": lambda x: x + 273.15}[b2[3]](c)
+    else:
+        sonuc = miktar * b1[2] / b2[2]
+    basamak = 2 if abs(sonuc) >= 1 else 4
+    return f"{_ondalik(miktar)} {b1[3]}, yaklaşık {_ondalik(round(sonuc, basamak), basamak)} {b2[3]}."
+
+
+# ---------------------------------------------------------------- sözlük ve haberler (internet)
+
+def tdk_anlam(kelime):
+    """TDK Güncel Türkçe Sözlük'ten ilk iki anlam. Bulunamazsa None; bağlantı yoksa OSError."""
+    adres = "https://sozluk.gov.tr/gts?ara=" + urllib.parse.quote(kelime)
+    istek = urllib.request.Request(adres, headers={"User-Agent": "Mozilla/5.0 Esselam"})
+    with urllib.request.urlopen(istek, timeout=8) as y:
+        veri = json.load(y)
+    if not isinstance(veri, list) or not veri:
+        return None
+    anlamlar = [re.sub(r"^►\s*", "", a["anlam"]).strip() for a in veri[0].get("anlamlarListe", [])][:2]
+    if not anlamlar:
+        return None
+    return f"{veri[0]['madde']}: " + "; ".join(f"{i + 1}. {a.rstrip('.')}" for i, a in enumerate(anlamlar)) + "." \
+        if len(anlamlar) > 1 else f"{veri[0]['madde']}: {anlamlar[0].rstrip('.')}."
+
+
+def haber_basliklari(adet=5):
+    """TRT Haber manşetleri. Bağlantı yoksa OSError."""
+    import html
+    istek = urllib.request.Request("https://www.trthaber.com/manset_articles.rss",
+                                   headers={"User-Agent": "Mozilla/5.0 Esselam"})
+    with urllib.request.urlopen(istek, timeout=8) as y:
+        xml = y.read().decode("utf-8", "replace")
+    basliklar = [html.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", b)).strip()
+                 for b in re.findall(r"<item>.*?<title>(.*?)</title>", xml, re.S)]
+    return [b for b in basliklar if b][:adet]
+
+
+# ---------------------------------------------------------------- alışveriş listesi
+
+def liste_dosyasi():
+    return Path(_kullanici_klasoru("DOCUMENTS")) / "Esselam Alışveriş Listesi.txt"
+
+
+def liste_oku():
+    try:
+        return [s.strip() for s in liste_dosyasi().read_text(encoding="utf-8").splitlines() if s.strip()]
+    except OSError:
+        return []
+
+
+def liste_yaz(ogeler):
+    yol = liste_dosyasi()
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    yol.write_text("".join(f"{o}\n" for o in ogeler), encoding="utf-8")
+
+
+def liste_ekle(ogeler):
+    eski = liste_oku()
+    liste_yaz(eski + [o for o in ogeler if o not in eski])
+
+
+def liste_cikar(oge):
+    liste_yaz([o for o in liste_oku() if o != oge])
+
+
+# ---------------------------------------------------------------- dosya bulma
+
+def dosya_bul(ad, sinir_sn=2.0):
+    """Kullanıcı klasörlerinde adında 'ad' geçen dosyayı arar; en yakın eşleşme, sonra en yeni.
+    Dönüş: Path ya da None."""
+    def sade(x):          # "Enerji_Görünümü" ile "enerji gorunumu" eşleşsin
+        x = x.replace("I", "ı").replace("İ", "i").lower().translate(str.maketrans("çğıöşüâî_-.", "cgiosuai   "))
+        return re.sub(r"\s+", " ", x)
+    hedef = re.sub(r"[^\w ]", " ", sade(ad)).split()
+    if not hedef:
+        return None
+    kokler = [Path(_kullanici_klasoru(t)) for t in ("DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC",
+                                                       "VIDEOS")]
+    baslangic, adaylar = time.time(), []
+    for kok in dict.fromkeys(kokler):
+        if not kok.is_dir() or kok == Path.home():
+            continue
+        for klasor, alt, dosyalar in os.walk(kok):
+            alt[:] = [a for a in alt if not a.startswith(".")]
+            if klasor.count(os.sep) - str(kok).count(os.sep) >= 4:
+                alt[:] = []
+            for d in dosyalar + alt:
+                isim = sade(d)
+                if all(h in isim for h in hedef):
+                    yol = Path(klasor) / d
+                    try:
+                        adaylar.append((sade(Path(d).stem).strip() == " ".join(hedef), yol.stat().st_mtime, yol))
+                    except OSError:
+                        pass
+            if time.time() - baslangic > sinir_sn:
+                break
+    if not adaylar:
+        return None
+    return max(adaylar)[2]
+
+
+def dosya_ac(yol):
+    from gi.repository import Gio
+    Gio.AppInfo.launch_default_for_uri(Path(yol).as_uri(), None)
+
+
+# ---------------------------------------------------------------- ses düzeyi
+
+def ses_duzeyi_ayarla(yuzde):
+    hedef = "@DEFAULT_AUDIO_SINK@"
+    subprocess.run(["wpctl", "set-volume", "-l", "1.0", hedef, f"{max(0, min(100, yuzde)) / 100:.2f}"])
+    subprocess.run(["wpctl", "set-mute", hedef, "0"])
+
+
+# ---------------------------------------------------------------- kronometre
+
+KRONOMETRE = {"baslangic": None, "biriken": 0.0}
+
+
+def kronometre_gecen():
+    k = KRONOMETRE
+    return k["biriken"] + (time.time() - k["baslangic"] if k["baslangic"] else 0.0)
+
+
+def kronometre_baslat():
+    KRONOMETRE.update(baslangic=time.time(), biriken=0.0)
+
+
+def kronometre_durdur():
+    KRONOMETRE.update(biriken=kronometre_gecen(), baslangic=None)
+
+
+def sure_metni(saniye):
+    saniye = int(round(saniye))
+    s, saniye = divmod(saniye, 3600)
+    d, saniye = divmod(saniye, 60)
+    parca = [f"{s} saat"] * bool(s) + [f"{d} dakika"] * bool(d) + [f"{saniye} saniye"] * bool(saniye or not (s or d))
+    return " ".join(parca)
+
+
+# ---------------------------------------------------------------- kıble ve ay
+
+KABE = (21.4225, 39.8262)
+YONLER = ["kuzey", "kuzeydoğu", "doğu", "güneydoğu", "güney", "güneybatı", "batı", "kuzeybatı"]
+
+
+def kible_acisi(enlem, boylam):
+    """Kuzeyden saat yönünde Kâbe'nin açısı (derece)."""
+    f1, f2 = math.radians(enlem), math.radians(KABE[0])
+    dl = math.radians(KABE[1] - boylam)
+    x = math.sin(dl) * math.cos(f2)
+    y = math.cos(f1) * math.sin(f2) - math.sin(f1) * math.cos(f2) * math.cos(dl)
+    return (math.degrees(math.atan2(x, y)) + 360) % 360
+
+
+def kible_soyle(sehir, enlem, boylam):
+    aci = kible_acisi(enlem, boylam)
+    yon = YONLER[int((aci + 22.5) // 45) % 8]
+    return (f"{sehir} için kıble, kuzeyden saat yönünde yaklaşık {round(aci)} derece, yani {yon} yönünde."
+            if sehir else f"Kıble, kuzeyden saat yönünde yaklaşık {round(aci)} derece, yani {yon} yönünde.")
+
+
+def ay_evresi(gun=None):
+    """Ayın evresi (yaklaşık, internetsiz): (ad, aydınlık yüzdesi)."""
+    gun = gun or dt.datetime.now(dt.timezone.utc)
+    yeni_ay = dt.datetime(2000, 1, 6, 18, 14, tzinfo=dt.timezone.utc)
+    yas = ((gun - yeni_ay).total_seconds() / 86400) % 29.530588853
+    isik = round((1 - math.cos(2 * math.pi * yas / 29.530588853)) / 2 * 100)
+    adlar = [(1.0, "yeni ay"), (6.4, "hilal"), (8.4, "ilk dördün"), (13.8, "şişkin ay"), (15.8, "dolunay"),
+             (21.1, "küçülen şişkin ay"), (23.1, "son dördün"), (28.5, "küçülen hilal"), (30, "yeni ay")]
+    return next(ad for sinir, ad in adlar if yas < sinir), isik
+
+
+# ---------------------------------------------------------------- müzik, duvar kâğıdı
+
+SES_UZANTI = (".mp3", ".ogg", ".oga", ".flac", ".wav", ".m4a", ".opus", ".wma")
+RESIM_UZANTI = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def _dosyalar(tur, uzantilar, sinir=3000):
+    kok = Path(_kullanici_klasoru(tur))
+    if kok == Path.home() or not kok.is_dir():
+        return []
+    bulunan = []
+    for klasor, alt, dosyalar in os.walk(kok):
+        alt[:] = [a for a in alt if not a.startswith(".")]
+        bulunan += [Path(klasor) / d for d in dosyalar if d.lower().endswith(uzantilar)]
+        if len(bulunan) > sinir:
+            break
+    return bulunan
+
+
+def muzik_listesi(aranan=""):
+    dosyalar = _dosyalar("MUSIC", SES_UZANTI)
+    if aranan:
+        a = aranan.lower()
+        dosyalar = [d for d in dosyalar if a in str(d).lower()]
+    return dosyalar
+
+
+def muzik_cal(dosyalar):
+    """Karışık bir çalma listesi yapıp varsayılan müzik çalarla açar."""
+    liste = list(dosyalar)
+    random.shuffle(liste)
+    yol = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "esselam" / "calma-listesi.m3u"
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    yol.write_text("#EXTM3U\n" + "".join(f"{d}\n" for d in liste), encoding="utf-8")
+    dosya_ac(yol)
+
+
+def duvar_kagidi_degistir():
+    resimler = _dosyalar("PICTURES", RESIM_UZANTI)
+    if not resimler:
+        return False
+    uri = random.choice(resimler).as_uri()
+    for anahtar in ("picture-uri", "picture-uri-dark"):
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.background", anahtar, uri])
+    return True
+
+
+# ---------------------------------------------------------------- erişilebilirlik ve rahatsız etme
+
+def _gset(sema, anahtar, deger):
+    subprocess.run(["gsettings", "set", sema, anahtar, deger])
+
+
+def _gget(sema, anahtar):
+    return subprocess.run(["gsettings", "get", sema, anahtar], capture_output=True, text=True).stdout.strip()
+
+
+def yazi_boyutu(yon):
+    """Bilgisayarın bütün yazılarını büyütür / küçültür / normale döndürür. Yeni ölçek döner."""
+    try:
+        simdi = float(_gget("org.gnome.desktop.interface", "text-scaling-factor") or 1)
+    except ValueError:
+        simdi = 1.0
+    yeni = 1.0 if yon == "normal" else max(0.8, min(2.0, round(simdi + (0.25 if yon == "buyut" else -0.25), 2)))
+    _gset("org.gnome.desktop.interface", "text-scaling-factor", str(yeni))
+    return yeni
+
+
+def buyutec(acik):
+    _gset("org.gnome.desktop.a11y.applications", "screen-magnifier-enabled", "true" if acik else "false")
+
+
+def ekran_okuyucu(acik):
+    _gset("org.gnome.desktop.a11y.applications", "screen-reader-enabled", "true" if acik else "false")
+
+
+def rahatsiz_etme(acik):
+    _gset("org.gnome.desktop.notifications", "show-banners", "false" if acik else "true")
+
+
+def bilgisayar_sicakligi():
+    """En sıcak işlemci ısıl bölgesi (°C) ya da None."""
+    en = None
+    for bolge in Path("/sys/class/thermal").glob("thermal_zone*"):
+        try:
+            tur = (bolge / "type").read_text().strip().lower()
+            derece = int((bolge / "temp").read_text().strip()) / 1000
+        except (OSError, ValueError):
+            continue
+        if 5 < derece < 120 and any(x in tur for x in ("pkg", "cpu", "x86", "acpitz", "soc", "core")):
+            en = max(en or 0, derece)
+    return en
+
+
+# ---------------------------------------------------------------- bilmece ve yemek
+
+BILMECELER = [
+    ("Ağzı var dili yok, karnı var beli yok. Nedir?", "Çuval."),
+    ("Kat kat ağaç, ağaçtan uzun, dalı yok ama yaprağı çok. Nedir?", "Kitap."),
+    ("Bir küçük fıçıcık, içi dolu turşucuk. Nedir?", "Limon."),
+    ("Ben giderim o gider, arkamdan tin tin eder. Nedir?", "Gölge."),
+    ("Annesi kızıl, babası yeşil; içi dolu inci. Nedir?", "Nar."),
+    ("Uzun uzun ağaçlar, dibinde ayran bardaklar. Nedir?", "Kavak ağacı."),
+    ("Dişi var ağzı yok, saçı tarar başı yok. Nedir?", "Tarak."),
+    ("Yer altında sakallı baba. Nedir?", "Pırasa."),
+    ("Kanadı var kuş değil, boynuzu var koç değil. Nedir?", "Böcek."),
+    ("Gündüz dolar, gece boşalır. Nedir?", "Ayakkabı."),
+]
+
+YEMEKLER = ["mercimek çorbası ve pilav", "kuru fasulye, pilav ve turşu", "karnıyarık", "zeytinyağlı taze fasulye",
+            "tavuk sote ve bulgur pilavı", "ıspanaklı börek ve ayran", "etli nohut", "menemen", "imam bayıldı",
+            "tarhana çorbası ve gözleme", "fırında patates ve köfte", "mantı", "yayla çorbası ve sigara böreği",
+            "etli kabak dolması", "sebzeli bulgur pilavı ve cacık", "fırında balık ve roka salatası",
+            "ezogelin çorbası ve lahmacun", "türlü", "hünkâr beğendi", "zeytinyağlı enginar"]

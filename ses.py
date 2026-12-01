@@ -286,7 +286,9 @@ class Anlayici:
     5 dakika kullanılmazsa bellekten atılır."""
     BOSTA_BOSALT = 300
     IPUCU = ("Esselam, YouTube'a gir, Google'a gir, Chrome, Instagram, WhatsApp, e-Devlet, Diyanet, "
-             "Millet Kütüphanesi, Abdülhamid, masaüstünü getir, öne getir, alarm kur, hatırlat, toplantı.")
+             "Millet Kütüphanesi, Abdülhamid, masaüstünü getir, öne getir, alarm kur, hatırlat, toplantı, "
+             "pencereleri değiştir, sekmeyi kapat, sayfayı yenile, şunu yaz, seçili yazıyı oku, alışveriş listesi, "
+             "kıble, kronometre, ne demek, haberleri oku.")
 
     def __init__(self):
         self._model = None

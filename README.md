@@ -98,6 +98,9 @@ yarım saat sonra, bir buçuk saat sonra, iki gün sonra.
 | "…aşağı kaydır", "…yukarı kaydır", "…en üste çık", "…en aşağı in" | Sayfayı kaydırır |
 | "…yakınlaştır", "…uzaklaştır", "…yazıları büyüt" | Yazı boyutu |
 | "…kopyala", "…yapıştır", "…hepsini seç", "…dosyayı kaydet", "…yazdır" | Önünüzdeki pencerede kısayol tuşuna basar |
+| "…şunu yaz: yarın sabah ararım" | **Dikte:** söylediğinizi önünüzdeki pencereye yazar ("yeni satır" de anlaşılır) |
+| "…seçili yazıyı oku", "…bunu oku", "…kopyaladığımı oku" | Fareyle seçtiğiniz yazıyı sesli okur |
+| "…hangi programlar açık?", "…ekran kaydını başlat" | Açık uygulamaları sayar; GNOME ekran kaydını başlatır/bitirir |
 
 "Chrome'u aç" dendiğinde Chrome zaten açıksa yeni pencere açmaz, öne getirir. Wayland'de başka uygulamaların
 pencerelerini yalnızca GNOME yönetebildiği için kurulum küçük bir GNOME eklentisi (`gnome-eklentisi/esselam@esselam`)
@@ -123,7 +126,29 @@ kurar. **Kurulumdan ya da güncellemeden sonra bir kez oturumu kapatıp açın.*
 | "…bir atasözü söyle", "…fıkra anlat", "…zar at", "…yazı tura at", "…1 ile 10 arasında sayı tut" | Eğlence | gerekmez |
 | "…diskte ne kadar yer var?", "…bellek ne durumda?", "…bilgisayar ne zamandır açık?" | Bilgisayar bilgisi | gerekmez |
 | "…internet var mı?" | Bağlantıyı dener | |
+| "…listeye süt ve ekmek ekle", "…alışveriş listemi oku", "…listeden sütü çıkar" | Alışveriş listesi (Belgeler/Esselam Alışveriş Listesi.txt) | gerekmez |
+| "…tevazu ne demek?", "…hasbelkader kelimesinin anlamı" | TDK Güncel Türkçe Sözlük | gerekir |
+| "…haberleri oku", "…gündemde ne var?" | TRT Haber manşetleri | gerekir |
+| "…5 kilometre kaç mil?", "…100 Fahrenhayt kaç derece?", "…yarım kilo kaç gram?" | Birim çevirme | gerekmez |
+| "…yılbaşına kaç gün var?", "…40 gün sonra hangi gün?", "…23 Nisan hangi güne denk geliyor?" | Gün hesabı | gerekmez |
+| "…kıble ne tarafta?", "…ay hangi evrede?" | Şehrinize göre kıble açısı, ayın hâli | gerekmez |
+| "…kronometreyi başlat / durdur", "…kronometre kaç oldu?" | Kronometre | gerekmez |
+| "…sesi yüzde elli yap", "…sesi yarıya indir" | Ses düzeyi | gerekmez |
+| "…Enerji Görünümü klasörünü aç", "…vize dosyasını aç" | Belgeler, Masaüstü, İndirilenler… içinde arar ve açar | gerekmez |
+| "…müziklerimi çal", "…radyo aç", "…Kur'an-ı Kerim'i aç" | Müzik klasörünü karışık çalar; TRT Dinle; Diyanet Mushaf | radyo/Mushaf için |
+| "…yazı boyutunu büyüt", "…büyüteci aç", "…ekran okuyucuyu aç" | Görme kolaylığı | gerekmez |
+| "…rahatsız etme modunu aç", "…duvar kâğıdını değiştir", "…bilgisayarın sıcaklığı kaç?" | | gerekmez |
+| "…bilmece sor", "…akşama ne pişirsem?" | Bilmece (cevabını sonra sorabilirsiniz), yemek önerisi | gerekmez |
 | "…çöp kutusunu aç", "…ekranı kilitle", "…oturumu kapat" (önce sorar), "…bilgisayarı uyut" | | gerekmez |
+
+### Sohbeti hatırlar, emin olmayınca sorar
+- "…bir daha" / "…tekrar": son komutu yeniden yapar (zar yeniden atılır, saat yeniden söylenir).
+- "…ne dedin?": son cevabı tekrarlar.
+- "…onu kapat": az önce açılan ya da önünüzdeki pencereyi kapatır.
+- Yarım yamalak duyduğu bir cümleyi bildiği komutlara benzetir: çok benziyorsa yapar
+  ("pencereler değştir" → pencereleri değiştirir); biraz benziyorsa **"Şunu mu dediniz?"** diye sorar,
+  "evet" derseniz yapar. Kapatma ve silme gibi işlerde her zaman sorar.
+- Sesli cevap vermeyen işlerde (pencere değiştirmek gibi) camda "✓ anladığı komut" yazar.
 
 ### Simge
 Simge `simge_tasarim.py` ile çizilir; kurulan simge `simgeler/esselam-*.png` dosyalarıdır.
