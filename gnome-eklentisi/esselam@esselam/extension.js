@@ -6,6 +6,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -19,6 +20,9 @@ const ARAYUZ = `
     <method name="Kapat"><arg type="s" direction="in" name="aranan"/><arg type="i" direction="out" name="sayi"/></method>
     <method name="HepsiniKapat"><arg type="i" direction="out" name="sayi"/></method>
     <method name="Tus"><arg type="s" direction="in" name="tuslar"/><arg type="s" direction="in" name="uygulama"/><arg type="b" direction="out" name="tamam"/></method>
+    <method name="Yaz"><arg type="s" direction="in" name="metin"/><arg type="b" direction="out" name="tamam"/></method>
+    <method name="Secili"><arg type="s" direction="out" name="metin"/></method>
+    <method name="Pano"><arg type="s" direction="out" name="metin"/></method>
     <method name="MasaustunuGoster"><arg type="b" direction="out" name="gizlendi"/></method>
   </interface>
 </node>`;
@@ -102,8 +106,8 @@ class Hizmet {
         return liste.length;
     }
 
-    Tus(tuslar, uygulama) {
-        // "ctrl+Tab" gibi bir kısayolu ilgili pencereye gönderir (Wayland'de bunu yalnızca GNOME yapabilir)
+    _hedefeGec(uygulama, sonra) {
+        // hedef pencereyi öne al, odak oturunca sonra() çalışsın
         let w = hedefPencere();
         if (uygulama) {
             const a = kucult(uygulama);
@@ -114,21 +118,68 @@ class Hizmet {
                                                                       kucult(u.get_name()).includes(a)));
             }) ?? null;
         }
-        const kodlar = tuslar.split('+').map(tusKodu);
-        if (!w || kodlar.some(k => k === undefined))
+        if (!w)
             return false;
         const odakta = global.display.get_focus_window() === w;
         if (!odakta)
             Main.activateWindow(w);
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, odakta ? 30 : 250, () => {
-            if (!this._klavye)
-                return GLib.SOURCE_REMOVE;
-            let an = GLib.get_monotonic_time();
-            kodlar.forEach(k => this._klavye.notify_keyval(an++, k, Clutter.KeyState.PRESSED));
-            [...kodlar].reverse().forEach(k => this._klavye.notify_keyval(an++, k, Clutter.KeyState.RELEASED));
+            if (this._klavye)
+                sonra();
             return GLib.SOURCE_REMOVE;
         });
         return true;
+    }
+
+    _bas(kodlar) {
+        // kısayol: hepsine bas, ters sırayla bırak
+        let an = GLib.get_monotonic_time();
+        kodlar.forEach(k => this._klavye.notify_keyval(an++, k, Clutter.KeyState.PRESSED));
+        [...kodlar].reverse().forEach(k => this._klavye.notify_keyval(an++, k, Clutter.KeyState.RELEASED));
+    }
+
+    Tus(tuslar, uygulama) {
+        // "ctrl+Tab" gibi bir kısayolu ilgili pencereye gönderir (Wayland'de bunu yalnızca GNOME yapabilir)
+        const kodlar = tuslar.split('+').map(tusKodu);
+        if (kodlar.some(k => k === undefined))
+            return false;
+        return this._hedefeGec(uygulama, () => this._bas(kodlar));
+    }
+
+    Yaz(metin) {
+        // dikte: söyleneni önümdeki pencereye harf harf yazar (büyük harf ve Türkçe harfler dahil)
+        const kodlar = [...metin].map(h => h === '\n' ? Clutter.KEY_Return : Clutter.unicode_to_keysym(h.codePointAt(0)));
+        return this._hedefeGec('', () => kodlar.forEach(k => this._bas([k])));
+    }
+
+    PanoAsync(_param, cagri) {
+        St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD,
+            (_p, metin) => cagri.return_value(new GLib.Variant('(s)', [metin ?? ''])));
+    }
+
+    SeciliAsync(_param, cagri) {
+        // önümdeki pencerede seçili yazıyı kopyala ve getir; seçili bir şey yoksa panoyu eski haline koy
+        const pano = St.Clipboard.get_default();
+        const tur = St.ClipboardType.CLIPBOARD;
+        pano.get_text(tur, (_p, eski) => {
+            pano.set_text(tur, '');
+            const tamam = this._hedefeGec('', () => {
+                this._bas([Clutter.KEY_Control_L, Clutter.KEY_c]);
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+                    pano.get_text(tur, (_q, yeni) => {
+                        if (!yeni && eski)
+                            pano.set_text(tur, eski);
+                        cagri.return_value(new GLib.Variant('(s)', [yeni ?? '']));
+                    });
+                    return GLib.SOURCE_REMOVE;
+                });
+            });
+            if (!tamam) {
+                if (eski)
+                    pano.set_text(tur, eski);
+                cagri.return_value(new GLib.Variant('(s)', ['']));
+            }
+        });
     }
 
     Kapat(aranan) {
