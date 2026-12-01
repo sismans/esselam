@@ -586,6 +586,33 @@ def masaustunu_goster():
     return _pencere_cagir("MasaustunuGoster")
 
 
+def hepsini_kapat():
+    return _pencere_cagir("HepsiniKapat")
+
+
+def tus(tuslar, uygulama=""):
+    """'ctrl+Tab' gibi bir kısayolu kullanıcının penceresine (ya da 'uygulama'nın son penceresine) gönderir."""
+    return _pencere_cagir("Tus", "(ss)", (tuslar, uygulama))
+
+
+_YONTEMLER = set()
+
+
+def eklenti_yontemi_var(ad):
+    """Çalışan eklenti bu yöntemi biliyor mu? (Yeni sürüm ancak oturum yeniden açılınca devreye girer.)"""
+    if ad in _YONTEMLER:
+        return True
+    from gi.repository import GLib
+    try:
+        xml = _bus().call_sync("org.esselam.Pencere", "/org/esselam/Pencere",
+                               "org.freedesktop.DBus.Introspectable", "Introspect", None, None, 0, 2000,
+                               None).unpack()[0]
+    except GLib.Error as hata:
+        raise EklentiYok(str(hata)) from hata
+    _YONTEMLER.update(re.findall(r'<method name="(\w+)"', xml))
+    return ad in _YONTEMLER
+
+
 # ---------------------------------------------------------------- kısayol simgeleri
 
 def site_simgesi(adres, zaman_asimi=6):
@@ -846,3 +873,76 @@ def uygulama_kapat(uygulama):
         return False
     surecleri_kapat(desen=bulunan[0], flatpak=bulunan[1])
     return True
+
+
+# ---------------------------------------------------------------- küçük sistem bilgileri ve eğlence
+
+def _gb(bayt):
+    gb = bayt / 1024 ** 3
+    return f"{gb:.0f}" if gb >= 10 else f"{gb:.1f}".replace(".", ",")
+
+
+def disk_durumu():
+    import shutil
+    d = shutil.disk_usage(os.path.expanduser("~"))
+    return (f"Diskte {_gb(d.free)} gigabayt boş yer var. "
+            f"Toplam {_gb(d.total)} gigabaytın yüzde {round(100 * d.used / d.total)} kadarı dolu.")
+
+
+def bellek_durumu():
+    bilgi = {}
+    with open("/proc/meminfo") as f:
+        for satir in f:
+            ad, deger = satir.split(":", 1)
+            bilgi[ad] = int(deger.split()[0]) * 1024
+    toplam, bos = bilgi["MemTotal"], bilgi.get("MemAvailable", bilgi["MemFree"])
+    return (f"Bilgisayarın {_gb(toplam)} gigabayt belleği var, şu an {_gb(bos)} gigabaytı boşta. "
+            f"Yüzde {round(100 * (toplam - bos) / toplam)} kadarı kullanılıyor.")
+
+
+def acik_kalma_suresi():
+    with open("/proc/uptime") as f:
+        saniye = int(float(f.read().split()[0]))
+    gun, saniye = divmod(saniye, 86400)
+    saat, saniye = divmod(saniye, 3600)
+    dakika = saniye // 60
+    parca = [f"{gun} gün"] * bool(gun) + [f"{saat} saat"] * bool(saat) + [f"{dakika} dakika"] * bool(dakika)
+    if not parca:
+        return "Bilgisayar az önce açıldı."
+    ek = {"gün": "dür", "saat": "tir", "dakika": "dır"}[parca[-1].split()[-1]]
+    return "Bilgisayar " + " ".join(parca) + ek + " açık."
+
+
+def internet_var_mi():
+    import socket
+    for adres in (("1.1.1.1", 53), ("8.8.8.8", 53)):
+        try:
+            socket.create_connection(adres, timeout=2).close()
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def cop_kutusu_ac():
+    subprocess.Popen(["gio", "open", "trash:///"])
+
+
+def oturumu_kapat():
+    subprocess.Popen(["gnome-session-quit", "--logout", "--no-prompt"])
+
+
+FIKRALAR = [
+    "Nasreddin Hoca bir gün eşeğine ters binmiş. Neden böyle bindin diye sormuşlar. "
+    "Ben düz binsem siz arkamda kalırsınız, ayıp olur; siz önden gitseniz ben arkada kalırım, o da olmaz. "
+    "En iyisi böyle, yüz yüze gidelim demiş.",
+    "Hoca'ya sormuşlar: Hocam, dünyanın ortası neresi? Hoca eşeğinin ayağının bastığı yeri göstermiş: "
+    "İşte tam burası. İnanmazsanız ölçün demiş.",
+    "Hoca bir düğüne eski elbisesiyle gitmiş, kimse yüzüne bakmamış. Eve dönüp kürkünü giymiş, gelmiş. "
+    "Bu sefer baş köşeye oturtmuşlar. Yemek gelince kürkün yenini çorbaya batırmış: "
+    "Ye kürküm ye. Madem itibar sana, yemek de senin hakkın demiş.",
+    "Hoca göle maya çalıyormuş. Ne yapıyorsun Hoca diye sormuşlar. Göle maya çalıyorum demiş. "
+    "Hiç göl maya tutar mı? Ya tutarsa demiş Hoca.",
+    "Temel bilgisayar almış. Bir hafta sonra satıcıya gelmiş: Bunun klavyesi bozuk. "
+    "Neden? Harfler karışık dizilmiş, alfabeyi bulana kadar akşam oluyor demiş.",
+]

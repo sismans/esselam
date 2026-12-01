@@ -225,7 +225,26 @@ def komut_kaliplari():
         pass
     for oyun in ("oyunu", "açık oyunu", "oyunları", "açık olan oyunu", "emülatörü", "bu oyunu"):
         kalip += [f"{oyun} kapat", f"{oyun} kapatır mısın"]
-    kalip += ["oyundan çık", "oyundan çıkış", "emülatörden çık"]
+    kalip += ["oyundan çık", "oyundan çıkış", "emülatörden çık", "oyunlardan çık", "oyunları kapatır mısın",
+              "açık oyunları kapat", "bütün oyunları kapat", "oyunlardan çıkış yap"]
+    # pencereler, sekmeler, sayfalar
+    kalip += """pencereyi kapat|aktif pencereyi kapat|bu pencereyi kapat|açık pencereyi kapat|bunu kapat
+    |bu programı kapat|bu uygulamayı kapat|pencereleri kapat|bütün pencereleri kapat|tüm pencereleri kapat
+    |tüm uygulamaları kapat|her şeyi kapat|pencereleri değiştir|pencere değiştir|pencereyi değiştir
+    |diğer pencereye geç|başka pencereye geç|önceki pencereye geç|sonraki pencereye geç|öbür pencereye geç
+    |diğer uygulamaya geç|alt tab|pencereyi sola yasla|pencereyi sağa yasla|pencereyi sola al|pencereyi sağa al
+    |pencereyi ortala|pencereyi eski haline getir|pencereleri göster|bütün pencereleri göster|uygulamaları göster
+    |sekmeyi değiştir|sekmeleri değiştir|krom sekmelerini değiştir|sonraki sekme|sonraki sekmeye geç
+    |önceki sekme|önceki sekmeye geç|diğer sekmeye geç|sekmeyi kapat|bu sekmeyi kapat|bütün sekmeleri kapat
+    |yeni sekme aç|yeni sekme|kapattığım sekmeyi geri aç|son sekmeye geç|birinci sekmeye geç|ikinci sekmeye geç
+    |üçüncü sekmeye geç|dördüncü sekmeye geç|beşinci sekmeye geç|sayfayı yenile|yenile|geri git|geri dön
+    |ileri git|önceki sayfaya dön|aşağı kaydır|yukarı kaydır|aşağı in|yukarı çık|sayfayı aşağı kaydır
+    |sayfayı yukarı kaydır|en üste çık|en aşağı in|sayfanın başına git|sayfanın sonuna git|yakınlaştır
+    |uzaklaştır|yazıları büyüt|yazıları küçült|yazıyı büyüt|yazıyı küçült|tam ekran yap|tam ekrandan çık
+    |kopyala|yapıştır|hepsini seç|tümünü seç|dosyayı kaydet|yazdır
+    |zar at|iki zar at|yazı tura at|bir sayı tut|fıkra anlat|bir fıkra anlat|espri yap|diskte ne kadar yer var
+    |ne kadar boş yer var|bellek ne durumda|bilgisayar ne zamandır açık|internet var mı|internete bağlı mıyım
+    |internet çalışıyor mu|çöp kutusunu aç|oturumu kapat|çıkış yap|ekranı kilitle""".replace("\n", "").split("|")
     for ad in ("playstation", "playstation üç", "playstation iki", "pleystation", "ps üç", "nintendo",
                "switch", "xbox", "minecraft"):
         kalip += [f"{ad} emülatöründen çık", f"{ad} emülatörünü kapat", f"{ad} oyununu kapat",
@@ -1018,6 +1037,160 @@ def kapatma_anla(m, k, ayar):
     return Cevap(f"{isim} kapatılıyor.", lambda: y.uygulama_kapat(u))
 
 
+# ---------------------------------------------------------------- pencere, sekme ve sayfa kısayolları
+SIRA_SOZ = {"birinci": 1, "ilk": 1, "ikinci": 2, "üçüncü": 3, "dördüncü": 4, "beşinci": 5, "altıncı": 6,
+            "yedinci": 7, "sekizinci": 8}
+BU_SOZ = set("""bu şu bunu şunu buna aktif etkin açık önümdeki öndeki şimdiki mevcut şuanki şu an üstteki en son
+pencere penceresi penceresini pencereyi uygulamayı programı uygulama program uygulamasını""".split())
+HEPSI_SOZ = ("bütün", "tüm", "hepsini", "hepsi", "tümünü", "tamamını", "her")
+GECIS_KOK = ("değiş", "diğer", "başka", "öbür", "sonraki", "önceki", "geçiş", "sıradaki")
+
+
+def _yeni_eklenti(y):
+    """Yeni pencere komutları için eklenti hazır değilse söylenecek cevap; hazırsa None."""
+    try:
+        if y.eklenti_yontemi_var("Tus"):
+            return None
+    except y.EklentiYok:
+        return _eklenti_gerek()
+    return Cevap("Bunun için Esselam eklentisinin yeni sürümü kuruldu ama henüz devrede değil. "
+                 "Bir kez oturumu kapatıp açtığınızda çalışacak.")
+
+
+def _acik_tarayici(y):
+    try:
+        acik = y.pencere_listesi()
+    except y.EklentiYok:
+        return None
+    return next((t for t in TARAYICILAR if _pencere_bul(acik, t)), None)
+
+
+def kisayol_anla(m, k, ayar):
+    """Pencereyi kapat / değiştir / sola yasla, Chrome sekmeleri, sayfayı yenile, geri git, kaydır...
+    Yalnızca okur; asıl iş Cevap'ın eylemindedir."""
+    import yetenekler as y
+    kapat = any(w.startswith(KAPATMA_KOK) for w in k)
+    pencere = any(w.startswith("pencere") for w in k)
+    hepsi = any(w in HEPSI_SOZ for w in k) or "her şeyi" in m or \
+        any(w.startswith(("pencereler", "uygulamalar", "programlar")) for w in k)
+    ses_vb = any(w.startswith(("ses", "parlak", "ışı", "müzi", "şarkı", "alarm")) for w in k)
+
+    def yap(eylem, soz=""):
+        return _yeni_eklenti(y) or Cevap(soz, eylem)
+
+    if m in ("alt tab", "alt tap", "alt tab yap", "alt tab bas"):
+        return yap(lambda: y.etkin_pencere("sonraki"))
+    # --- tarayıcı sekmeleri
+    if any(w.startswith("sekme") for w in k) or (any(w in ("tab", "tabı", "tabları", "taba") for w in k) and
+                                                  "alt" not in k):
+        hata = _yeni_eklenti(y)
+        if hata:
+            return hata
+        tarayici = _acik_tarayici(y)
+        yeni = any(w.startswith("yeni") for w in k)
+        if not tarayici:
+            if yeni:
+                return Cevap("İnterneti açıyorum.", lambda: tarayici_ac("https://www.google.com", ayar))
+            return Cevap("Açık bir internet penceresi görmüyorum.")
+
+        def tus(t, soz=""):
+            return yap(lambda: y.tus(t, tarayici), soz)
+        if any(x in m for x in ("geri aç", "geri getir", "kapattığım", "kapatılan", "kapanan", "kapattığımız")):
+            return tus("ctrl+shift+t", "Kapattığınız sekmeyi geri açıyorum.")
+        if kapat:
+            if hepsi:
+                return Cevap("Bu internet penceresindeki bütün sekmeleri kapatayım mı? Evet ya da hayır deyin.",
+                             onay=lambda: y.tus("ctrl+shift+w", tarayici))
+            return tus("ctrl+w")
+        if yeni:
+            return tus("ctrl+t")
+        sira = next((SIRA_SOZ[w] for w in k if w in SIRA_SOZ), None)
+        r = re.search(r"\b([1-8])\b", m)
+        if sira or r:
+            return tus(f"ctrl+{sira or r.group(1)}")
+        if "son" in k or "sonuncu" in m or "en sağ" in m:
+            return tus("ctrl+9")
+        if any(w.startswith(("önceki", "geri", "sol")) for w in k):
+            return tus("ctrl+shift+Tab")
+        return tus("ctrl+Tab")
+
+    # --- bütün pencereleri kapat
+    if kapat and hepsi and (pencere or any(w.startswith(("uygulama", "program")) for w in k) or "her şeyi" in m):
+        hata = _yeni_eklenti(y)
+        if hata:
+            return hata
+        return Cevap("Bütün pencereleri kapatayım mı? Kaydedilmemiş bir işiniz varsa uygulamalar size sorar. "
+                     "Evet ya da hayır deyin.", onay=y.hepsini_kapat)
+    # --- önümdeki pencereyi kapat: "pencereyi kapat", "aktif pencereyi kapat", "bunu kapat"
+    if kapat and (pencere or any(w in ("bunu", "şunu", "bu", "şu") for w in k)) and \
+            all(w in BU_SOZ or w in DOLGU or w in KAPATMA_AT or w.startswith(KAPATMA_KOK) for w in k):
+        return yap(lambda: y.etkin_pencere("kapat"))
+
+    # --- pencereler arasında geçiş: "pencereleri değiştir", "diğer pencereye geç", "alt tab"
+    if (pencere or any(w.startswith(("uygulama", "program")) for w in k)) and \
+            any(w.startswith(GECIS_KOK) for w in k) and not kapat:
+        return yap(lambda: y.etkin_pencere("onceki" if "önceki" in m else "sonraki"))
+    # --- pencereyi sola / sağa yasla, ortala
+    if (pencere or "ekranın" in k) and not kapat:
+        islem = ("sola" if any(w.startswith("sol") for w in k) else
+                 "saga" if any(w.startswith("sağ") for w in k) else
+                 "ortala" if any(w.startswith("orta") for w in k) else None)
+        if islem:
+            return yap(lambda: y.etkin_pencere(islem))
+    # --- genel bakış ve uygulama listesi
+    if (pencere and any(w.startswith("pencereler") for w in k) and
+            any(w.startswith(("göster", "listele", "gör")) for w in k)) or "genel bakış" in m or \
+            (k[0].startswith("etkinlik") and len(k) <= 3):
+        return yap(lambda: y.etkin_pencere("genelbakis"))
+    if any(w.startswith("uygulama") for w in k) and (any(w.startswith(("göster", "listele", "menü", "liste"))
+                                                         for w in k) or hepsi) and not kapat:
+        return yap(lambda: y.etkin_pencere("uygulamalar"))
+    # --- tam ekran ("pencere" denmese de)
+    if "tam ekran" in m and not pencere:
+        return yap(lambda: y.etkin_pencere("tamekran"))
+
+    # --- sayfa / belge kısayolları (önümdeki pencereye)
+    def tus(t, soz=""):
+        return yap(lambda: y.tus(t), soz)
+    if ses_vb or len(k) > 6:
+        return None
+    sayfa = any(w.startswith(("sayfa", "site")) for w in k)
+    if any(w.startswith("yenile") for w in k) and (sayfa or len(k) <= 2):
+        return tus("F5")
+    if m in ("geri git", "geri dön", "geri gel", "geri gidelim", "geriye git", "bir geri", "geri") or \
+            (sayfa and any(w.startswith(("geri", "önceki")) for w in k)):
+        return tus("alt+Left")
+    if m in ("ileri git", "ileri gel", "ileriye git", "ileri") or \
+            (sayfa and any(w.startswith(("ileri", "sonraki")) for w in k)):
+        return tus("alt+Right")
+    kaydir = sayfa or any(w.startswith(("kaydır", "in", "çık", "git")) for w in k)
+    if kaydir and not pencere:
+        en = "en" in k or any(w.startswith(("son", "baş")) for w in k)
+        if any(w.startswith("aşağı") for w in k) or (en and any(w.startswith("son") for w in k)):
+            return tus("End" if en else "Page_Down")
+        if any(w.startswith(("yukarı", "üst")) for w in k) or (en and any(w.startswith("baş") for w in k)):
+            return tus("Home" if en else "Page_Up")
+    yazi = any(w.startswith(("yazı", "sayfa", "harf")) for w in k)
+    if any(w.startswith("yakınlaştır") for w in k) or (yazi and any(w.startswith("büyüt") for w in k)):
+        return tus("ctrl+KP_Add")
+    if any(w.startswith("uzaklaştır") for w in k) or (yazi and any(w.startswith("küçült") for w in k)):
+        return tus("ctrl+KP_Subtract")
+    if yazi and any(x in m for x in ("normal boyut", "eski boyut", "eski haline", "sıfırla")):
+        return tus("ctrl+0")
+    if len(k) <= 3:
+        if any(w.startswith("kopyala") for w in k):
+            return tus("ctrl+c")
+        if any(w.startswith("yapıştır") for w in k):
+            return tus("ctrl+v")
+        if any(w in ("hepsini", "tümünü", "tamamını", "her") for w in k) and any(w.startswith("seç") for w in k):
+            return tus("ctrl+a")
+        if any(w.startswith("yazdır") for w in k):
+            return tus("ctrl+p")
+        if any(w.startswith(("dosya", "belge", "değişiklik")) for w in k) and any(w.startswith("kaydet") for w in k):
+            return tus("ctrl+s", "Kaydediyorum.")
+    return None
+
+
 def _eklenti_gerek():
     import yetenekler
     kurulu = (Path.home() / ".local/share/gnome-shell/extensions" / yetenekler.EKLENTI).exists()
@@ -1036,7 +1209,7 @@ def yetenek_anla(m, k, ayar, hitap):
     kapat = any(w.startswith(("kapat", "kapa")) for w in k)
 
     # --- pencereler: "Chrome penceresini aktif pencere yap", "YouTube'a geç", "pencereyi büyüt"
-    cevap = pencere_anla(m, k, ayar, y)
+    cevap = kisayol_anla(m, k, ayar) or pencere_anla(m, k, ayar, y)
     if cevap:
         return cevap
 
@@ -1193,6 +1366,43 @@ def yetenek_anla(m, k, ayar, hitap):
             return Cevap("Henüz bir notunuz yok.")
         return Cevap("Son notlarınız: " + "; ".join(liste) + ".")
 
+    # --- eğlence: zar, yazı tura, sayı tut, fıkra
+    if "zar" in k or "zarı" in k or "zarları" in k:
+        adet = 2 if any(w in ("iki", "2", "çift") for w in k) else 1
+        zarlar = [random.randint(1, 6) for _ in range(adet)]
+        return Cevap(f"Zar {zarlar[0]} geldi." if adet == 1 else
+                     f"Zarlar {zarlar[0]} ve {zarlar[1]}, toplam {sum(zarlar)}.")
+    if "yazı tura" in m or "yazı mı tura mı" in m or "para at" in m:
+        return Cevap(random.choice(("Yazı geldi.", "Tura geldi.")))
+    if any(x in m for x in ("sayı tut", "rastgele sayı", "rasgele sayı", "bir sayı söyle", "sayı seç")):
+        r = re.search(r"(\d+) (?:ile|ila|-) (\d+)", m)
+        alt, ust = (int(r.group(1)), int(r.group(2))) if r else (1, 100)
+        alt, ust = min(alt, ust), max(alt, ust)
+        return Cevap(f"{alt} ile {ust} arasında {random.randint(alt, ust)} dedim.")
+    if any(w.startswith(("fıkra", "espri", "şaka")) for w in k) or "beni güldür" in m:
+        return Cevap(random.choice(y.FIKRALAR))
+
+    # --- bilgisayar bilgileri
+    if any(w.startswith(("disk", "depolama", "hard")) for w in k) or \
+            ("boş yer" in m or "yer var mı" in m or "ne kadar yer" in m):
+        return Cevap(y.disk_durumu())
+    if any(w.startswith(("bellek", "ram", "hafıza")) for w in k) and len(k) <= 6:
+        return Cevap(y.bellek_durumu())
+    if "bilgisayar" in m and re.search(r"(ne zamandır|ne zamandan beri|kaç saattir|ne kadar zamandır|"
+                                       r"ne kadar süredir|ne kadar süre) aç", m):
+        return Cevap(y.acik_kalma_suresi())
+    if any(x in m for x in ("internet var mı", "internet bağlantısı var mı", "internete bağlı mıyım",
+                            "internet çalışıyor mu", "internet gidiyor mu", "internet geldi mi",
+                            "internet bağlantım", "internet kesik mi", "internet gitti mi")):
+        return Cevap("İnternet bağlantınız var." if y.internet_var_mi() else
+                     "Şu an internete bağlanamıyorum. Modeme ya da kablosuz bağlantıya bakar mısınız?")
+    if ("çöp" in m or "geri dönüşüm" in m) and not any(x in m for x in ("boşalt", "temizle", "sil")):
+        return Cevap("Çöp kutusunu açıyorum.", y.cop_kutusu_ac)
+    if any(x in m for x in ("oturumu kapat", "oturumdan çık", "oturumu sonlandır", "hesaptan çık",
+                            "hesabımdan çık", "oturumu kapatır")) or m in ("çıkış yap", "çıkış yapalım"):
+        return Cevap("Oturumu kapatayım mı? Açık işleriniz kapanır. Evet ya da hayır deyin.",
+                     onay=y.oturumu_kapat)
+
     # --- atasözü
     if "atasöz" in m or "güzel bir söz" in m or "bir söz söyle" in m:
         return Cevap(random.choice(y.ATASOZLERI))
@@ -1267,6 +1477,9 @@ def anla(metin, ayar):
     ara = icinde(k, ARAMA, 0.9)
     izle = icinde(k, IZLE, 0.9)
 
+    # --- "dosyayı kaydet" bir belge kısayoludur, takvim kaydı değil
+    if re.fullmatch(r"(?:bu )?(?:dosyayı|belgeyi|değişiklikleri|sayfayı) kaydet(?: et)?", m):
+        return kisayol_anla(m, k, ayar)
     # --- ajanda, alarm, hatırlatma
     cevap = ajanda_anla(m, k, ayar, hitap) or yetenek_anla(m, k, ayar, hitap)
     if cevap:
@@ -1441,7 +1654,8 @@ def anla(metin, ayar):
         return Cevap("Uygulama ve site açarım, YouTube'da kaldığınız videoyu bulurum. Toplantılarınızı "
                      "takvime yazar, alarm ve hatırlatma kurarım. Hava durumunu, namaz vakitlerini, döviz "
                      "kurunu ve altın fiyatını söylerim, hesap yaparım, Vikipedi'den bilgi okurum, not alırım. Müziği durdurur, "
-                     "sesi, parlaklığı, Wi-Fi'ı ayarlarım. Mesela: Esselam, öğle ezanı ne zaman?")
+                     "sesi, parlaklığı, Wi-Fi'ı ayarlarım. Pencereleri ve internet sekmelerini değiştirir, kapatırım; "
+                     "oyunları açıp kapatırım. Zar atar, fıkra anlatırım. Mesela: Esselam, öğle ezanı ne zaman?")
 
     # --- yalnızca bir uygulama adı ya da "Minecraft oynayalım / oyun oynamak istiyorum"
     kalan = [w for w in k if w not in DOLGU and not w.startswith(("oyna", "istiyo", "açalım", "lazım"))]

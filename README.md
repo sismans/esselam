@@ -50,7 +50,7 @@ Esselam sadece **"Esselam"** diye başlayan cümleleri dinler. Diğer konuşmala
 - "Esselam, Google'a gir, sonra YouTube'a gir" (art arda komutlar)
 - "Esselam, Minecraft'ı aç" / "Minecraft oynayalım" / "oyunlara gir": kurulu uygulamalar adıyla, açıklamasıyla
   ("Minecraft Başlatıcı" → TLauncher) ve söylenişiyle ("ti lançır") bulunur
-- "Esselam, açık oyunu kapat" / "oyundan çık" / "PlayStation 3 emülatöründen çık" / "Chrome'u kapat":
+- "Esselam, açık oyunu kapat" / "oyunları kapat" / "oyunlardan çık" / "PlayStation 3 emülatöründen çık" / "Chrome'u kapat":
   oyun ve emülatörler (RPCS3, PCSX2, DuckStation, Ryujinx, Xenia, RetroArch, Minecraft, Wine oyunları…)
   önce nazikçe, 5 saniyede kapanmazsa zorla kapatılır; uygulamaların pencereleri nazikçe kapatılır
 - "Esselam, Abdülhamit'te kaldığımız yerden devam et": tarayıcı geçmişinizdeki son Abdülhamit videosunu açar
@@ -83,11 +83,25 @@ Anlaşılan zaman ifadeleri: bugün, yarın, yarından sonra, haftaya, haftaya s
 12 aralıkta, saat üçte, on dört otuzda, yedi buçukta, dokuzu çeyrek geçe, sabah / öğleden sonra / akşam / gece,
 yarım saat sonra, bir buçuk saat sonra, iki gün sonra.
 
-### Pencereler
-"Esselam, Chrome'u öne getir" / "…Chrome penceresini aktif pencere yap" / "…YouTube'a geç" / "…terminali aktifleştir" /
-"…pencereyi büyüt" / "…pencereyi küçült". "Chrome'u aç" dendiğinde Chrome zaten açıksa yeni pencere açmaz, öne getirir.
-Wayland'de başka bir uygulamanın penceresini yalnızca GNOME öne getirebildiği için kurulum küçük bir GNOME eklentisi
-(`gnome-eklentisi/esselam@esselam`) kurar. **İlk kurulumdan sonra bir kez oturumu kapatıp açın.**
+### Pencereler, sekmeler, sayfalar
+| Söyleyin | Ne olur |
+|---|---|
+| "Esselam, Chrome'u öne getir", "…YouTube'a geç", "…terminali aktifleştir" | O pencereyi öne getirir |
+| "…pencereleri değiştir", "…diğer pencereye geç", "…önceki pencereye geç" | Alt+Tab gibi pencereler arasında geçer |
+| "…pencereyi kapat", "…aktif pencereyi kapat", "…bunu kapat" | Önünüzdeki pencereyi kapatır |
+| "…bütün pencereleri kapat" | Önce sorar, "evet" derseniz hepsini kapatır (kaydedilmemiş iş varsa uygulama sorar) |
+| "…pencereyi büyüt / küçült / ortala", "…pencereyi sola / sağa yasla", "…tam ekran yap" | Pencere boyutu ve yeri |
+| "…pencereleri göster", "…uygulamaları göster", "…masaüstünü göster" | GNOME genel bakışı, uygulama listesi, masaüstü |
+| "…sekmeyi değiştir", "…önceki sekmeye geç", "…üçüncü sekmeye geç", "…son sekmeye geç" | İnternet sekmeleri arasında geçer |
+| "…yeni sekme aç", "…sekmeyi kapat", "…kapattığım sekmeyi geri aç" | Sekme açar, kapatır, geri getirir |
+| "…sayfayı yenile", "…geri git", "…ileri git" | Sayfada gezinme |
+| "…aşağı kaydır", "…yukarı kaydır", "…en üste çık", "…en aşağı in" | Sayfayı kaydırır |
+| "…yakınlaştır", "…uzaklaştır", "…yazıları büyüt" | Yazı boyutu |
+| "…kopyala", "…yapıştır", "…hepsini seç", "…dosyayı kaydet", "…yazdır" | Önünüzdeki pencerede kısayol tuşuna basar |
+
+"Chrome'u aç" dendiğinde Chrome zaten açıksa yeni pencere açmaz, öne getirir. Wayland'de başka uygulamaların
+pencerelerini yalnızca GNOME yönetebildiği için kurulum küçük bir GNOME eklentisi (`gnome-eklentisi/esselam@esselam`)
+kurar. **Kurulumdan ya da güncellemeden sonra bir kez oturumu kapatıp açın.**
 
 ### Günlük yardım
 | Söyleyin | Ne olur | İnternet |
@@ -106,7 +120,10 @@ Wayland'de başka bir uygulamanın penceresini yalnızca GNOME öne getirebildi�
 | "…not al yarın ekmek alınacak", "…notlarımı oku" | Belgeler/Esselam Notları.txt | gerekmez |
 | "…beş dakikalık zamanlayıcı kur" | Geri sayım | gerekmez |
 | "…günaydın" | Tarih, bugünkü işler, hava özeti | hava için |
-| "…bir atasözü söyle", "…bilgisayarı uyut" | | gerekmez |
+| "…bir atasözü söyle", "…fıkra anlat", "…zar at", "…yazı tura at", "…1 ile 10 arasında sayı tut" | Eğlence | gerekmez |
+| "…diskte ne kadar yer var?", "…bellek ne durumda?", "…bilgisayar ne zamandır açık?" | Bilgisayar bilgisi | gerekmez |
+| "…internet var mı?" | Bağlantıyı dener | |
+| "…çöp kutusunu aç", "…ekranı kilitle", "…oturumu kapat" (önce sorar), "…bilgisayarı uyut" | | gerekmez |
 
 ### Simge
 Simge `simge_tasarim.py` ile çizilir; kurulan simge `simgeler/esselam-*.png` dosyalarıdır.
