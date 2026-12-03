@@ -42,7 +42,7 @@ BIRLER = {"sıfır": 0, "bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "a
           "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90}
 BUYUK = {"bin": 1000, "milyon": 10 ** 6, "milyar": 10 ** 9}
 _SAYI_EKLERI = ("ün", "un", "in", "ın", "nin", "nın", "nun", "nün", "ü", "u", "i", "ı", "e", "a",
-                "ye", "ya", "de", "da", "te", "ta", "den", "dan", "ten", "tan", "si", "sı", "su", "sü")
+                "ye", "ya", "de", "da", "te", "ta", "den", "dan", "ten", "tan", "si", "sı", "su", "sü", "inde", "ında", "ünde", "unda", "nde", "nda", "ine", "ına", "üne", "una")
 
 
 ISLECLER = {"artı": "+", "eksi": "-", "çarpı": "*", "kere": "*", "kez": "*", "bölü": "/", "yüzde": "%"}

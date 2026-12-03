@@ -233,7 +233,10 @@ def komut_kaliplari():
         pass
     kalip += """sus|sus artık|yanlış anladın|onu demedim|neler öğrendin|öğrendiklerini unut|sesimi tanı
     |sesime alış|yeni komut öğret|kendi komutlarım|komutlarım neler|film modu|dediğimde|deyince
-    |vazgeç""".replace("\n", "").split("|")
+    |vazgeç|her gün|her sabah|her akşam|her gece|hafta içi|hafta sonu|her cuma|her pazartesi|saatte bir
+    |her gün saat dokuzda ilacımı hatırlat|ilacımı hatırlat|hatırlatmalarım neler|zamanlanmış komutlarım
+    |hatırlatmayı iptal et|namaz vakitlerini hatırlat|ezan vaktini hatırlat|sabah ezanını da hatırlat
+    |namaz hatırlatmasını kapat|ezandan on dakika önce haber ver|çalıştır""".replace("\n", "").split("|")
     for oyun in ("oyunu", "açık oyunu", "oyunları", "açık olan oyunu", "emülatörü", "bu oyunu"):
         kalip += [f"{oyun} kapat", f"{oyun} kapatır mısın"]
     kalip += ["oyundan çık", "oyundan çıkış", "emülatörden çık", "oyunlardan çık", "oyunları kapatır mısın",
@@ -667,6 +670,7 @@ class Cevap:
 
 
 # Son konuşma (yalnızca esselam.py yazar; anla() sadece okur): "bir daha", "ne dedin", bilmecenin cevabı
+ESZAMANLI = False     # True: rutin/çoklu komut adımları iş parçacığı açmadan sırayla yapılır (zamanlı komutlar)
 SON = {"komut": None, "soz": None, "bilmece": None, "ogretim": None, "son_ogrenilen": None}
 
 
@@ -1718,9 +1722,152 @@ def rutin_anla(m, k, ayar):
     import threading
     bilgiler = [c.soz for c in cevaplar if c.soz and not c.eylem and not c.onay]
     c = Cevap(" ".join(bilgiler) or f"{ad.capitalize()}.",
-              lambda: threading.Thread(target=hepsini_yap, daemon=True).start())
+              hepsini_yap if ESZAMANLI else lambda: threading.Thread(target=hepsini_yap, daemon=True).start())
     c.gizlen = any(x.gizlen for x in cevaplar)
     return c
+
+
+
+# ---------------------------------------------------------------- tekrarlayan hatırlatmalar ve zamanlı komutlar
+IPTAL_SOZ = ("iptal", "sil", "kaldır", "bırak", "durdur", "vazgeç", "kapat", "istemiyorum", "unut")
+
+
+def _tekrar_listesi_soyle(liste):
+    if not liste:
+        return "Kurulu bir tekrarlayan hatırlatma ya da zamanlı komut yok."
+    parca = [f"{t['aciklama']}: " + (f"{t['mesaj']} hatırlatması" if t["tur"] == "hatirlat" else t["komut"])
+             for t in liste]
+    return f"{len(liste)} zamanlanmış işiniz var: " + "; ".join(parca) + "."
+
+
+def tekrar_anla(m, k, ayar, hitap):
+    """'her gün saat 9da ilacımı hatırlat', 'her akşam 11de gece modunu çalıştır', listeleme ve iptal."""
+    import zamanli
+    hatirlat = any(w.startswith("hatırlat") for w in k)
+    zamanla = any(w.startswith(("zamanla", "tekrarla")) for w in k)
+    # --- listeleme
+    if (any(x in m for x in ("hatırlatmalarım", "hatırlatıcılarım", "zamanlanmış", "zamanladığım",
+                              "tekrarlayan hatırlatma", "zamanlı komut")) and
+            not any(w.startswith(IPTAL_SOZ) for w in k)):
+        return Cevap(_tekrar_listesi_soyle(zamanli.tekrarlar()))
+    # --- iptal: "ilaç hatırlatmasını iptal et", "gece modu zamanlamasını sil", "bütün hatırlatmaları sil"
+    if (any(w.startswith(("hatırlatma", "hatırlatıcı", "zamanlama", "zamanlı")) for w in k) or zamanla) and \
+            any(w.startswith(IPTAL_SOZ) for w in k) and not any(w.startswith("namaz") or w.startswith("ezan") for w in k):
+        liste = zamanli.tekrarlar()
+        if not liste:
+            return Cevap("Kurulu bir tekrarlayan hatırlatma ya da zamanlı komut yok.")
+        if any(w in ("bütün", "tüm", "hepsini", "hepsi") for w in k):
+            return Cevap(f"{len(liste)} zamanlanmış işin hepsini sileyim mi? Evet ya da hayır deyin.",
+                         onay=lambda: [zamanli.tekrar_sil(t["id"]) for t in liste])
+        sozcukler = [w for w in harfsiz(m).split() if len(w) >= 3 and not w.startswith(
+            ("hatırlat", "zamanla", "zamanlı", "tekrar") + IPTAL_SOZ) and w not in ("her", "gün", "beni", "lütfen")]
+        def puan(t):
+            hedef = harfsiz(kucult(t["mesaj"] + " " + t["komut"] + " " + t["aciklama"])).split()
+            return sum(1 for w in sozcukler if any(benzer(w[:5], h[:5], 0.8) for h in hedef))
+        bul = max(liste, key=puan)
+        if puan(bul) == 0 and len(liste) > 1:
+            return Cevap(_tekrar_listesi_soyle(liste) + " Hangisini sileyim? Mesela: ilaç hatırlatmasını sil.",
+                         devam_dinle=True)
+        ne = f"{bul['mesaj']} hatırlatmasını" if bul["tur"] == "hatirlat" else f"{bul['komut']} zamanlamasını"
+        return Cevap(f"{bul['aciklama']} {ne} sileyim mi? Evet ya da hayır deyin.",
+                     onay=lambda: zamanli.tekrar_sil(bul["id"]))
+    # --- yeni: tekrar sözü yoksa bu iş değil
+    t = zamanli.tekrar_coz(m)
+    if not t:
+        return None
+    is_metni = zamanli.zaman_sozlerini_at(m)
+    if hatirlat:
+        mesaj = ikinci_kisi(re.sub(r"\b(hatırlat\w*|unutma\w*|söyle|haber ver)\b", " ", is_metni)).strip()
+        mesaj = re.sub(r"\s+", " ", mesaj)
+        if not mesaj:
+            return Cevap("Neyi hatırlatayım? Mesela: Esselam, her gün saat dokuzda ilacımı hatırlat.")
+        soz = f"Tamam{hitap}. {t['aciklama'].capitalize()} size {mesaj} hatırlatacağım."
+        if not t["saatli"] and "saat" not in t["aciklama"] and "dakika" not in t["aciklama"]:
+            soz += " Başka bir saat isterseniz söyleyin, değiştiririm."
+        return Cevap(soz, lambda: zamanli.tekrar_ekle("hatirlat", t["takvim"], t["aciklama"], mesaj=mesaj))
+    # --- zamanlı komut: "her akşam 11de gece modunu çalıştır", "her sabah 8de haberleri oku"
+    eylem_sozu = bool(re.search(r"\b(çalıştır|başlat|uygula|yap|oku|söyle|aç|kapat|kur|getir|göster|çal|gir|"
+                                r"zamanla)\w*$", m))
+    if not (eylem_sozu or zamanla or t["saatli"]):
+        return None                      # "her gün hava nasıl" bir soru olabilir: zamanlama
+    komut = re.sub(r"\s+(çalıştır|başlat|uygula|yap)\w*$", "", is_metni).strip()
+    import ogrenme
+    rut = ogrenme.rutinler()
+    rutin = next((a for a in rut if komut == a or (komut.startswith(a[:-1]) and len(komut) - len(a) <= 3)), None)
+    if rutin:
+        komut = rutin
+    else:
+        komut = is_metni
+        global _DENETLENIYOR
+        _DENETLENIYOR = True
+        try:
+            deneme = anla(komut, ayar) if komut else None
+        finally:
+            _DENETLENIYOR = False
+        if not komut or not deneme or not anlasildi(deneme) or deneme.onay and "mi dediniz" in deneme.soz:
+            ad = re.sub(r"\s+(çalıştır|başlat|uygula|yap)\w*$", "", is_metni).strip()
+            ad = re.sub(r"(nu|nü|yu|yü|ı|i|u|ü)$", "", ad) if ad.endswith(("modunu", "modu")) else ad
+            if ad:
+                return Cevap(f"{ad} diye bir komut bilmiyorum. Önce öğretin, mesela: Esselam, {ad} dediğimde "
+                             "sesi yüzde otuz yap. Sonra zamanlayabilirim.")
+            return Cevap("Hangi komutu zamanlayayım? Mesela: Esselam, her akşam saat on birde film modunu "
+                         "çalıştır.")
+    return Cevap(f"Tamam{hitap}. {t['aciklama'].capitalize()} {komut} komutunu kendim yapacağım.",
+                 lambda: zamanli.tekrar_ekle("komut", t["takvim"], t["aciklama"], komut=komut))
+
+
+# ---------------------------------------------------------------- namaz vakti bildirimi
+NAMAZ_VAKTI_SOZ = {"sabah": "İmsak", "imsak": "İmsak", "öğle": "Öğle", "ikindi": "İkindi", "akşam": "Akşam",
+                   "yatsı": "Yatsı"}
+
+
+def namaz_bildirim_anla(m, k, ayar):
+    """'namaz vakitlerini hatırlat', 'ezandan on dakika önce haber ver', 'sabah ezanını da hatırlat',
+    'namaz hatırlatmasını kapat'."""
+    if not (any(w.startswith(("namaz", "ezan", "vakit")) for w in k) and
+            any(w.startswith(("hatırlat", "haber", "bildir", "söyle", "uyar", "kapat", "iptal", "bırak", "durdur",
+                              "istemiyorum", "sustur")) for w in k)):
+        return None
+    if any(x in m for x in ("ne zaman", "kaçta", "kaç dakika", "ne kadar")):
+        return None                          # "öğle ezanı ne zaman" soru: yetenek_anla cevaplar
+    import yetenekler
+    import zamanli
+    v = zamanli.namaz_ayari(ayar)
+    kapat = any(w.startswith(("kapat", "iptal", "bırak", "durdur", "istemiyorum", "sustur")) for w in k) or \
+        re.search(r"hatırlatma\b|hatırlatmasın\b|haber verme\b", m)
+    secilen = [NAMAZ_VAKTI_SOZ[w2] for w in k for w2 in NAMAZ_VAKTI_SOZ if w.startswith(w2)]
+    secilen = list(dict.fromkeys(secilen))
+    if kapat:
+        if secilen and v["acik"]:
+            kalan = [x for x in v["vakitler"] if x not in secilen]
+            if kalan:
+                adlar = " ve ".join(zamanli.VAKIT_SOYLE[x] for x in secilen)
+                return Cevap(f"Tamam, {adlar} vaktini artık hatırlatmayacağım.",
+                             lambda: zamanli.namaz_ac(ayar, vakitler=kalan))
+        if not v["acik"]:
+            return Cevap("Namaz vakti hatırlatması zaten kapalı.")
+        return Cevap("Namaz vakti hatırlatmasını kapattım.", lambda: zamanli.namaz_kapat(ayar))
+    yer = yetenekler.konum(ayar)
+    if not yer:
+        return _konum_iste(f" {ayar['ad']}" if ayar.get("ad") else "")
+    vakitler = list(v["vakitler"]) if v["acik"] else list(zamanli.VARSAYILAN_VAKITLER)
+    if secilen:
+        vakitler = list(dict.fromkeys(vakitler + secilen)) if (" da " in f" {m} " or " de " in f" {m} " or
+                                                                v["acik"]) else secilen
+    dakika = None
+    r = re.search(r"(\d+|beş|on|on beş|yirmi|yarım saat)\s*(?:dakika)?\s*önce", m)
+    if r:
+        dakika = {"beş": 5, "on": 10, "on beş": 15, "yirmi": 20, "yarım saat": 30}.get(r.group(1)) or int(r.group(1))
+    vakit_girince = False if re.search(r"\bsadece önce|\byalnızca önce", m) else None
+    d = dakika if dakika is not None else v["dakika"]
+    adlar = ", ".join(zamanli.VAKIT_SOYLE[x] for x in zamanli.VAKIT_KODU if x in vakitler)
+    soz = (f"Tamam. {yer[0]} için {adlar} vakitlerinden {d} dakika önce haber vereceğim"
+           + (", vakit girince de söyleyeceğim." if (vakit_girince is not False and v["vakit_girince"]) else "."))
+    if "İmsak" not in vakitler:
+        soz += " Sabah ezanını da isterseniz: sabah ezanını da hatırlat, deyin."
+    if zamanli.ezan_dosyasi() is None:
+        soz += " Müzik klasörünüze adında ezan geçen bir ses dosyası koyarsanız vakit girince onu çalarım."
+    return Cevap(soz, lambda: zamanli.namaz_ac(ayar, vakitler=vakitler, dakika=dakika, vakit_girince=vakit_girince))
 
 
 def _eklenti_gerek():
@@ -2013,6 +2160,9 @@ def anla(metin, ayar):
         rutin_anla(m, k, ayar) or liste_anla(m, k) or dikte_anla(metin, m)
     if cevap:
         return cevap
+    cevap = namaz_bildirim_anla(m, k, ayar) or tekrar_anla(m, k, ayar, hitap)
+    if cevap:
+        return cevap
     # --- "dosyayı kaydet" bir belge kısayoludur, takvim kaydı değil
     if re.fullmatch(r"(?:bu )?(?:dosyayı|belgeyi|değişiklikleri|sayfayı) kaydet(?: et)?", m):
         return kisayol_anla(m, k, ayar)
@@ -2193,7 +2343,8 @@ def anla(metin, ayar):
                      "sesi, parlaklığı, Wi-Fi'ı ayarlarım. Pencereleri ve internet sekmelerini değiştirir, kapatırım; "
                      "oyunları açıp kapatırım. Söylediğinizi yazarım, seçtiğiniz yazıyı okurum. Alışveriş listesi tutarım, "
                      "kelime anlamı, haber, kıble, birim ve gün hesabı söylerim. Zar atar, fıkra anlatır, bilmece "
-                     "sorarım. Bana kendi komutlarınızı öğretebilirsiniz; mesela: film modu dediğimde sesi yüzde otuz "
+                     "sorarım. Her gün saat dokuzda ilacınızı hatırlatırım, namaz vakitlerinden önce haber veririm. "
+                     "Bana kendi komutlarınızı öğretebilirsiniz; mesela: film modu dediğimde sesi yüzde otuz "
                      "yap. Sesimi tanı derseniz söyleyişinize alışırım. Konuşurken susmamı isterseniz sus artık deyin "
                      "ya da cama dokunun.")
 
@@ -2348,5 +2499,5 @@ def anla_coklu(metin, ayar):
 
     import threading
     soz = ", sonra ".join(c.soz.rstrip(".") for c in cevaplar if c.soz) + "."
-    return Cevap(soz, lambda: threading.Thread(target=hepsini_yap, daemon=True).start(),
+    return Cevap(soz, hepsini_yap if ESZAMANLI else lambda: threading.Thread(target=hepsini_yap, daemon=True).start(),
                  gizlen=any(c.gizlen for c in cevaplar))

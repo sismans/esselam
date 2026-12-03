@@ -141,6 +141,24 @@ kurar. **Kurulumdan ya da güncellemeden sonra bir kez oturumu kapatıp açın.*
 | "…bilmece sor", "…akşama ne pişirsem?" | Bilmece (cevabını sonra sorabilirsiniz), yemek önerisi | gerekmez |
 | "…çöp kutusunu aç", "…ekranı kilitle", "…oturumu kapat" (önce sorar), "…bilgisayarı uyut" | | gerekmez |
 
+### Tekrarlayan hatırlatmalar, zamanlı komutlar, namaz vakti bildirimi
+Esselam kapalıyken de, bilgisayar yeniden başlasa da çalışır (kullanıcının kendi zamanlayıcılarıyla; yönetici
+şifresi gerekmez).
+
+| Söyleyin | Ne olur |
+|---|---|
+| "Esselam, her gün saat dokuzda ilacımı hatırlat" | Her gün 09.00'da zil çalar ve söyler |
+| "…hafta içi her gün sabah sekizde ilacımı hatırlat", "…her cuma çöpü hatırlat", "…pazartesi ve perşembe akşam yedide annemi aramayı hatırlat" | Belli günlerde |
+| "…her ayın birinde kirayı hatırlat" | Her ayın o günü |
+| "…iki saatte bir su içmeyi hatırlat", "…yarım saatte bir gözlerimi dinlendirmeyi hatırlat" | Aralıklı (yalnızca 08.00–22.00 arası) |
+| "…her akşam saat on birde film modunu çalıştır", "…hafta içi sabah sekizde haberleri oku" | Zamanlı komut: kendi komutlarınız ya da herhangi bir Esselam komutu |
+| "…hatırlatmalarım neler?", "…ilaç hatırlatmasını iptal et", "…bütün hatırlatmaları sil" | Listeler, siler (önce sorar) |
+| "…namaz vakitlerini hatırlat" | Öğle, ikindi, akşam ve yatsıdan 10 dakika önce haber verir, vakit girince de söyler |
+| "…sabah ezanını da hatırlat", "…ezandan on beş dakika önce haber ver", "…yatsıyı hatırlatma", "…namaz hatırlatmasını kapat" | Namaz bildirimini ayarlar |
+
+Müzik klasörünüze adında "ezan" geçen bir ses dosyası koyarsanız vakit girince onu çalar. Hepsi
+Ayarlar → Öğrenme ve komutlarım → Zamanlanmış sekmesinden de görülür, silinir, ayarlanır.
+
 ### Sizi öğrenir, sohbeti hatırlar
 - **Düzeltmelerden öğrenir:** yarım yamalak duyduğu bir cümleyi bildiği komutlara benzetir; çok benziyorsa
   yapar, biraz benziyorsa **"Şunu mu dediniz?"** diye sorar. "Evet" derseniz o söyleyişinizi öğrenir ve bir

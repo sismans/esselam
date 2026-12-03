@@ -8,6 +8,9 @@ Kullanım:
   esselam.py --dene "metin"    mikrofon olmadan bir komutu dene (işi yapmaz, sadece cevabı yazar)
   esselam.py --simge yol.png [boyut]   uygulama simgesini çiz
   esselam.py --alarm "mesaj"   alarm çal (sistem zamanlayıcısı çağırır)
+  esselam.py --tekrar <no>     tekrarlayan hatırlatmayı / zamanlı komutu yap (sistem zamanlayıcısı çağırır)
+  esselam.py --namaz-planla    bugünün namaz vakti bildirimlerini kur
+  esselam.py --namaz <vakit> <once|vakit>   namaz vakti bildirimi
 """
 import math
 import os
@@ -120,6 +123,11 @@ def calistir():
                 ajanda.alarmlari_yenile()
             except Exception as hata:
                 print("Alarmlar yenilenemedi:", hata)
+            try:
+                import zamanli
+                zamanli.namaz_planla()
+            except Exception as hata:
+                print("Namaz vakitleri kurulamadı:", hata)
 
         def motorlari_baslat(self):
             self.pencere.gorunum = "ana"
@@ -829,6 +837,65 @@ def calistir():
             sayfa3.add(basla)
             defter.append_page(sayfa3, Gtk.Label(label="Sesimi tanı"))
 
+            # --- zamanlanmış: tekrarlayan hatırlatmalar, zamanlı komutlar, namaz vakti bildirimi
+            import yetenekler
+            import zamanli
+            sayfa4 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=10)
+            sayfa4.add(Gtk.Label(label="Sesle eklenir: “Esselam, her gün saat dokuzda ilacımı hatırlat”, “hafta içi "
+                                       "sabah sekizde haberleri oku”, “her akşam on birde film modunu çalıştır”, "
+                                       "“iki saatte bir su içmeyi hatırlat”. Esselam kapalıyken de çalışır.",
+                                 xalign=0, wrap=True, max_width_chars=80))
+            tliste = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            kaydir4 = Gtk.ScrolledWindow(vexpand=True)
+            kaydir4.add(tliste)
+            sayfa4.pack_start(kaydir4, True, True, 0)
+            silinecek = set()
+
+            def tekrar_listele():
+                for cocuk in tliste.get_children():
+                    tliste.remove(cocuk)
+                kalan = [t for t in zamanli.tekrarlar() if t["id"] not in silinecek]
+                if not kalan:
+                    tliste.add(Gtk.Label(label="Zamanlanmış bir iş yok.", margin=8))
+                for t in kalan:
+                    ne = f"{t['mesaj']} hatırlatması" if t["tur"] == "hatirlat" else f"komut: {t['komut']}"
+                    yatay = Gtk.Box(spacing=8, margin=4)
+                    yatay.pack_start(Gtk.Label(label=f"{t['aciklama']} — {ne}", xalign=0), True, True, 0)
+                    dugme = Gtk.Button(label="Sil")
+                    dugme.connect("clicked", lambda *_, x=t["id"]: (silinecek.add(x), tekrar_listele()))
+                    yatay.pack_end(dugme, False, False, 0)
+                    tliste.add(yatay)
+                tliste.show_all()
+            tekrar_listele()
+            nv = zamanli.namaz_ayari(self.ayar)
+            cerceve = Gtk.Frame(label=" Namaz vakti bildirimi ")
+            nkutu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=8)
+            cerceve.add(nkutu)
+            yer = yetenekler.konum(self.ayar)
+            namaz_ac = Gtk.CheckButton(label="Namaz vakitlerinden önce haber ver" +
+                                       (f" ({yer[0]})" if yer else " (önce şehrinizi söyleyin: “Esselam, şehrim …”)"))
+            namaz_ac.set_active(nv["acik"])
+            namaz_ac.set_sensitive(bool(yer))
+            nkutu.add(namaz_ac)
+            satir = Gtk.Box(spacing=6)
+            dakika = Gtk.SpinButton.new_with_range(0, 60, 5)
+            dakika.set_value(nv["dakika"])
+            satir.add(dakika)
+            satir.add(Gtk.Label(label="dakika önce; vakitler:"))
+            vakit_kutulari = {}
+            for vakit, ad in zamanli.VAKIT_SOYLE.items():
+                cb = Gtk.CheckButton(label=ad)
+                cb.set_active(vakit in nv["vakitler"])
+                vakit_kutulari[vakit] = cb
+                satir.add(cb)
+            nkutu.add(satir)
+            girince = Gtk.CheckButton(label="Vakit girince de söyle (Müzik klasöründe adında “ezan” geçen bir ses "
+                                            "dosyası varsa onu çalar)")
+            girince.set_active(nv["vakit_girince"])
+            nkutu.add(girince)
+            sayfa4.add(cerceve)
+            defter.append_page(sayfa4, Gtk.Label(label="Zamanlanmış"))
+
             d.show_all()
             cevap = d.run()
             if cevap in (Gtk.ResponseType.OK, 2):
@@ -842,6 +909,14 @@ def calistir():
                         rut[ad] = adimlar
                 ogrenme.rutinleri_yaz(rut)
                 ogrenme.ogrenilenleri_yaz(ogrenilen)
+                for kimlik in silinecek:
+                    zamanli.tekrar_sil(kimlik)
+                secili = [v for v, cb in vakit_kutulari.items() if cb.get_active()]
+                if namaz_ac.get_active() and secili and yer:
+                    zamanli.namaz_ac(self.ayar, vakitler=secili, dakika=int(dakika.get_value()),
+                                     vakit_girince=girince.get_active())
+                elif nv["acik"]:
+                    zamanli.namaz_kapat(self.ayar)
                 anlasilmayan = [a for adimlar in rut.values() for a in adimlar
                                 if not komutlar.anlasildi(komutlar.anla(a, self.ayar))]
             d.destroy()
@@ -1016,6 +1091,15 @@ def alarm(mesaj):
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "--alarm":
         alarm(" ".join(sys.argv[2:]))
+    elif len(sys.argv) >= 3 and sys.argv[1] == "--tekrar":
+        import zamanli
+        zamanli.tekrar_calistir(sys.argv[2])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "--namaz-planla":
+        import zamanli
+        zamanli.namaz_planla()
+    elif len(sys.argv) >= 4 and sys.argv[1] == "--namaz":
+        import zamanli
+        zamanli.namaz_bildir(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 3 and sys.argv[1] == "--simge":
         simge_kaydet(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 256)
     elif len(sys.argv) >= 3 and sys.argv[1] == "--dene":
