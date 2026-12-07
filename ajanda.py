@@ -617,15 +617,16 @@ def alarm_cal(mesaj, ad="", konus=None):
     if shutil.which("notify-send"):
         subprocess.Popen(["notify-send", "-u", "critical", "-i", "esselam", baslik,
                           f"{dt.datetime.now():%H:%M}"])
+    import ayarlar
     zil = "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
-    calar = next((c for c in ("pw-play", "paplay") if shutil.which(c)), None)
+    calar = ayarlar.calar_komutu(zil) if os.path.exists(zil) else None
     for _ in range(3):
-        if calar and os.path.exists(zil):
-            subprocess.run([calar, zil], stderr=subprocess.DEVNULL)
+        if calar:
+            subprocess.run(calar, stderr=subprocess.DEVNULL)
     hitap = f"{ad}, " if ad else ""
     soz = f"{hitap}size {mesaj} hatırlatıyorum." if mesaj else f"{hitap}alarm zamanı geldi."
     if konus:
         konus(soz)
     for _ in range(2):
-        if calar and os.path.exists(zil):
-            subprocess.run([calar, zil], stderr=subprocess.DEVNULL)
+        if calar:
+            subprocess.run(calar, stderr=subprocess.DEVNULL)

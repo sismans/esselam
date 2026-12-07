@@ -378,17 +378,16 @@ def namaz_bildir(vakit, tur):
     if shutil.which("notify-send"):
         subprocess.Popen(["notify-send", "-i", "esselam", "Esselam 🕌 " + soz[len(hitap):].capitalize(),
                           f"{dt.datetime.now():%H:%M}"])
-    calar = next((c for c in ("pw-play", "paplay") if shutil.which(c)), None)
     ezan = ezan_dosyasi() if tur == "vakit" else None
-    if ezan and calar:
+    if ezan and ayarlar.calar_komutu(ezan):
         konus = _konusucu(ayar)
         if konus:
             konus(soz)
-        subprocess.run([calar, str(ezan)], stderr=subprocess.DEVNULL)
+        subprocess.run(ayarlar.calar_komutu(ezan), stderr=subprocess.DEVNULL)
         return
     zil = "/usr/share/sounds/freedesktop/stereo/bell.oga"
-    if calar and os.path.exists(zil):
-        subprocess.run([calar, zil], stderr=subprocess.DEVNULL)
+    if os.path.exists(zil) and ayarlar.calar_komutu(zil):
+        subprocess.run(ayarlar.calar_komutu(zil), stderr=subprocess.DEVNULL)
     konus = _konusucu(ayar)
     if konus:
         konus(soz)

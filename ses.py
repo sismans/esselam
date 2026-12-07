@@ -673,14 +673,13 @@ class Konusucu:
                         ses.synthesize_wav(parca, wav, syn_config=ayar)
                     if self._sus.is_set():             # hazırlanırken "sus" dendi
                         return
-                    for calar in (["pw-play", dosya.name], ["paplay", dosya.name], ["aplay", "-q", dosya.name]):
+                    calar = ayarlar.calar_komutu(dosya.name)
+                    if calar:
                         try:
                             self._calar = subprocess.Popen(calar, stderr=subprocess.DEVNULL)
-                        except FileNotFoundError:
-                            continue
-                        kod = self._calar.wait()
+                            self._calar.wait()
+                        except OSError as hata:
+                            print("Ses çalınamadı:", hata)
                         self._calar = None
-                        if kod == 0 or self._sus.is_set():
-                            break
             return
         subprocess.run(["spd-say", "-l", "tr", "-w", metin], stderr=subprocess.DEVNULL)

@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 UYGULAMA_ADI = "Esselam"
-SURUM = "0.10.0"
+SURUM = "0.10.1"
 HAKKINDA = "Süleyman Şişman tarafından insanlık yararına Pardus için hazırlanmıştır."
 
 _veri = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
@@ -202,3 +202,30 @@ def eski_sesleri_sil():
         for dosya in SESLER.iterdir():
             if dosya.name.split(".")[0] not in gecerli:
                 dosya.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- Esselam'ın kendi sesleri
+# Esselam konuşmasını, cam sesini ve zilleri kendi adıyla çalar ve ses sunucusundan bu akışın düzeyini
+# "hatırlamamasını" ister (state.restore-props=false). Böylece bir başka ayar (ya da Esselam'ın film
+# sırasında sesi kısması) onun sesini kalıcı olarak kısamaz; her zaman tam sesle çalar.
+KENDI_AD = "Esselam"
+
+
+def calar_komutu(dosya, duzey=None):
+    """Bir ses dosyasını Esselam adına çalacak komut (pw-play > paplay > aplay) ya da None."""
+    import shutil
+    if shutil.which("pw-play"):
+        komut = ["pw-play", "-P", f'{{ application.name = "{KENDI_AD}" media.role = "Assistant" '
+                                  'state.restore-props = false }']
+        if duzey is not None:
+            komut += ["--volume", f"{duzey:.2f}"]
+        return komut + [str(dosya)]
+    if shutil.which("paplay"):
+        komut = ["paplay", f"--property=application.name={KENDI_AD}", "--property=media.role=Assistant",
+                 "--property=state.restore-props=false"]
+        if duzey is not None:
+            komut += [f"--volume={int(65536 * duzey)}"]
+        return komut + [str(dosya)]
+    if shutil.which("aplay"):
+        return ["aplay", "-q", str(dosya)]
+    return None

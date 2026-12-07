@@ -1320,41 +1320,67 @@ YEMEKLER = ["mercimek çorbası ve pilav", "kuru fasulye, pilav ve turşu", "kar
 
 # ---------------------------------------------------------------- film / video çalarken: sesini kısıp geri verme
 
-_OYNATICI_ARACLAR = ("pw-play", "paplay", "aplay", "pw-cat", "speech-dispatcher", "sd_espeak-ng", "sd_generic")
+_OYNATICI_ARACLAR = ("pw-play", "pw-cat", "paplay", "aplay", "speech-dispatcher", "sd_espeak-ng", "sd_generic")
+_KISIK_DOSYASI = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "esselam" / "kisik.json"
+
+
+def _akislar():
+    try:
+        cikti = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True,
+                               timeout=3).stdout
+        return json.loads(cikti or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def _yuzde(akis):
+    hacim = [v.get("value_percent", "100%") for v in akis.get("volume", {}).values()]
+    try:
+        return int(str(hacim[0]).rstrip("%")) if hacim else 100
+    except ValueError:
+        return 100
+
+
+def _anahtar(ozellik):
+    """Ses sunucusunun düzeyi hatırladığı anahtar: ses türü, yoksa uygulama adı (WirePlumber'ın sırası)."""
+    for k in ("media.role", "application.id", "application.name", "media.name", "node.name"):
+        if ozellik.get(k):
+            return f"{k}:{ozellik[k]}"
+    return ""
+
+
+def _kendi_sesim_mi(ozellik):
+    """Esselam'ın (ya da bir sistem konuşma/zil aracının) sesi mi? Bunlar asla kısılmaz."""
+    from ayarlar import KENDI_AD
+    if ozellik.get("application.name") in (KENDI_AD, "pw-play", "paplay", "aplay") or \
+            ozellik.get("node.name") in ("pw-play", "paplay") or \
+            ozellik.get("application.process.binary", "") in _OYNATICI_ARACLAR or \
+            str(ozellik.get("media.role", "")).lower() in ("assistant", "notification", "event", "accessibility") or \
+            ozellik.get("state.restore-props") == "false":
+        return True
+    benim = os.getpid()
+    try:
+        pid = int(ozellik.get("application.process.id", 0))
+    except ValueError:
+        pid = 0
+    if pid == benim:
+        return True
+    try:
+        ebeveyn = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1]) if pid else 0
+    except (OSError, ValueError, IndexError):
+        ebeveyn = 0
+    return ebeveyn == benim
 
 
 def oynayan_akislar():
     """Şu an ses çalan (duraklatılmamış, sessize alınmamış) uygulama akışları — Esselam'ın kendi sesi hariç.
     [(numara, uygulama adı, ses yüzdesi)]"""
-    try:
-        cikti = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True,
-                               timeout=3).stdout
-        akislar = json.loads(cikti or "[]")
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return []
-    benim = os.getpid()
     sonuc = []
-    for a in akislar:
+    for a in _akislar():
         ozellik = a.get("properties", {})
-        ikili = ozellik.get("application.process.binary", "")
-        try:
-            pid = int(ozellik.get("application.process.id", 0))
-        except ValueError:
-            pid = 0
-        if a.get("corked") or a.get("mute") or ikili in _OYNATICI_ARACLAR or pid == benim:
+        if a.get("corked") or a.get("mute") or _kendi_sesim_mi(ozellik):
             continue
-        try:
-            ebeveyn = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1]) if pid else 0
-        except (OSError, ValueError, IndexError):
-            ebeveyn = 0
-        if ebeveyn == benim:
-            continue
-        hacim = [v.get("value_percent", "100%") for v in a.get("volume", {}).values()]
-        try:
-            yuzde = int(str(hacim[0]).rstrip("%")) if hacim else 100
-        except ValueError:
-            yuzde = 100
-        sonuc.append((a["index"], ozellik.get("application.name", ""), yuzde))
+        sonuc.append((a["index"], ozellik.get("application.name", ""), _yuzde(a)))
     return sonuc
 
 
@@ -1362,18 +1388,75 @@ def medya_caliyor():
     return bool(oynayan_akislar())
 
 
+def _kisik_oku():
+    try:
+        return json.loads(_KISIK_DOSYASI.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _kisik_yaz(liste):
+    try:
+        _KISIK_DOSYASI.parent.mkdir(parents=True, exist_ok=True)
+        _KISIK_DOSYASI.write_text(json.dumps(liste, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def sesleri_kis(oran=0.25):
-    """Çalan film/müzik akışlarının sesini kısar. Geri vermek için {numara: eski yüzde} döner."""
-    eski = {}
-    for numara, _ad, yuzde in oynayan_akislar():
+    """Çalan film/müzik akışlarının sesini kısar. Geri vermek için {numara: eski yüzde} döner.
+    Kısılanlar bir dosyaya da yazılır: Esselam geri veremeden kapanırsa sonra onarılabilsin."""
+    eski, kayit = {}, _kisik_oku()
+    for a in _akislar():
+        ozellik = a.get("properties", {})
+        if a.get("corked") or a.get("mute") or _kendi_sesim_mi(ozellik):
+            continue
+        numara, yuzde = a["index"], _yuzde(a)
         yeni = max(3, int(yuzde * oran))
         if subprocess.run(["pactl", "set-sink-input-volume", str(numara), f"{yeni}%"],
                           capture_output=True, timeout=3).returncode == 0:
             eski[numara] = yuzde
+            kayit = [k for k in kayit if k.get("numara") != numara]
+            kayit.append({"numara": numara, "anahtar": _anahtar(ozellik), "yuzde": yuzde, "kisik": yeni,
+                          "zaman": time.time()})
+    if eski:
+        _kisik_yaz(kayit)
     return eski
 
 
 def sesleri_geri_ver(eski):
-    for numara, yuzde in (eski or {}).items():
-        subprocess.run(["pactl", "set-sink-input-volume", str(numara), f"{yuzde}%"],
-                       capture_output=True, timeout=3)
+    """Kısılan akışları eski düzeyine getirir. O arada kapanan akış dosyada kalır; kisik_onar() sonra düzeltir."""
+    if not eski:
+        return
+    kayit = _kisik_oku()
+    for numara, yuzde in eski.items():
+        tamam = subprocess.run(["pactl", "set-sink-input-volume", str(numara), f"{yuzde}%"],
+                               capture_output=True, timeout=3).returncode == 0
+        if tamam:
+            kayit = [k for k in kayit if k.get("numara") != numara]
+    _kisik_yaz(kayit)
+
+
+def kisik_onar():
+    """Esselam'ın kısıp geri veremediği sesleri onarır: o uygulama yeniden ses çaldığında akışı hâlâ
+    kısık düzeydeyse eski düzeyine getirir (ses sunucusu kısık düzeyi hatırlamış olabilir)."""
+    kayit = _kisik_oku()
+    if not kayit:
+        return 0
+    akislar = _akislar()
+    canli = {a["index"] for a in akislar}
+    onarilan, kalan = 0, []
+    for k in kayit:
+        if k.get("numara") in canli:          # akış hâlâ açık: geri verme işi sürüyor olabilir
+            kalan.append(k)
+            continue
+        hedef = next((a for a in akislar if _anahtar(a.get("properties", {})) == k.get("anahtar") and
+                      abs(_yuzde(a) - k.get("kisik", -99)) <= 1), None)
+        if hedef:
+            subprocess.run(["pactl", "set-sink-input-volume", str(hedef["index"]), f"{k['yuzde']}%"],
+                           capture_output=True, timeout=3)
+            onarilan += 1
+        elif time.time() - k.get("zaman", 0) < 30 * 86400:
+            kalan.append(k)                   # uygulama yeniden çalınca onarılacak
+    _kisik_yaz(kalan)
+    return onarilan

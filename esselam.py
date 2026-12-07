@@ -374,14 +374,18 @@ def calistir():
 
         # ---------------------------------------------- film / video çalarken
         def _film_denetle(self):
-            if not self.ayar.get("film_akilli", True):
-                self._film_var = False
-                if self.dinleyici:
-                    self.dinleyici.film = False
-                return True
-
             def bak():
                 import yetenekler
+                if self._kisik is None:          # şu an kısmıyorsak, daha önce geri verilemeyenleri onar
+                    try:
+                        yetenekler.kisik_onar()
+                    except Exception as hata:
+                        print("Ses onarılamadı:", hata)
+                if not self.ayar.get("film_akilli", True):
+                    self._film_var = False
+                    if self.dinleyici:
+                        self.dinleyici.film = False
+                    return
                 var = bool(self._kisik) or yetenekler.medya_caliyor()
                 self._film_var = var
                 if self.dinleyici:
@@ -510,8 +514,9 @@ def calistir():
 
         def _cam_cal(self):
             if self.cam_sesi.exists():
-                subprocess.Popen(["pw-play", "--volume", "0.6", str(self.cam_sesi)],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                calar = ayarlar.calar_komutu(self.cam_sesi, duzey=0.6)
+                if calar:
+                    subprocess.Popen(calar, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         # ---------------------------------------------- arayüzden gelenler
         def dokunuldu(self):
