@@ -929,6 +929,10 @@ def ikinci_kisi(metin):
 def ajanda_anla(m, k, ayar, hitap):
     """Toplantı, randevu, alarm ve hatırlatma cümlelerini yorumlar. Değilse None."""
     import ajanda
+    # "beni sabah yedide kaldır" uyandırmaktır ("alarmı kaldır" ise iptal)
+    if "beni" in k and not any(w.startswith("alarm") for w in k) and any(w.startswith("kaldır") for w in k):
+        k = ["uyandır" if w.startswith("kaldır") else w for w in k]
+        m = " ".join(k)
     alarm = any(w.startswith(("alarm", "uyandır", "zamanlayıcı")) for w in k) or "geri sayım" in m
     hatirlat = any(w.startswith("hatırla") for w in k)
     ajanda_sozu = any(x in m for x in AJANDA_KOK)
@@ -2405,7 +2409,9 @@ def anla(metin, ayar):
     youtube = icinde(k, TAKMA_AD["youtube"])
     google = icinde(k, TAKMA_AD["google"]) and not icinde(k, TAKMA_AD["chrome"], 0.85)
     ac = icinde(k, ACMA, 0.9)
-    devam = icinde(k, DEVAM, 0.8) or "kaldı" in m
+    # "kaldığımız yerden devam" ama "kaldır" değil ("bildirimi kaldır", "beni sabah kaldır")
+    k_devam = [w for w in k if not w.startswith("kaldır")]
+    devam = icinde(k_devam, DEVAM, 0.8) or any(w.startswith("kaldı") for w in k_devam)
     ara = icinde(k, ARAMA, 0.9)
     izle = icinde(k, IZLE, 0.9)
 
@@ -2490,7 +2496,8 @@ def anla(metin, ayar):
 
     # --- YouTube: kaldığımız yerden devam
     if devam and (youtube or "izle" in m or "video" in m or len(k) >= 2):
-        konu = konu_cikar(k, ["video", "videosu", "videoyu", "izlediğimiz", "izlediğim", "bölüm", "dizi"])
+        konu = konu_cikar(k, ["video", "videosu", "videoyu", "videoda", "videodan", "izlediğimiz", "izlediğim",
+                              "bölüm", "dizi", "kaldım", "kaldık", "kaldı"])
         bulunan = youtube_gecmisi(konu) or youtube_gecmisi(konu, gevsek=True)
         if bulunan:
             return _gecmisten_ac(bulunan, ayar, "Kaldığınız yerden açıyorum.")
