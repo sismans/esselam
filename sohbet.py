@@ -42,6 +42,8 @@ KOTU_HAL = _kalip(r"kötüyüm", r"pek iyi değilim", r"iyi değilim", r"hastay�
                   r"yorgunum", r"çok yorgunum", r"yoruldum", r"çok yoruldum", r"başım ağrıyor", r"uykum var",
                   r"uykusuzum", r"stresliyim", r"bunaldım")
 KIMSIN = _kalip(r"kimsin", r"sen kimsin", r"adın ne", r"senin adın ne", r"ismin ne", r"kendini tanıt")
+TANIYOR = _kalip(r"beni tanıyor musun", r"beni tanıdın mı", r"ben kimim", r"adımı biliyor musun", r"adım ne",
+                 r"benim adım ne", r"bana ne diyorsun")
 KIM_YAPTI = _kalip(r"seni kim yaptı", r"seni kim yazdı", r"seni kim yarattı", r"kim yaptı seni",
                    r"seni kim geliştirdi", r"yapımcın kim", r"sahibin kim")
 YAS = _kalip(r"kaç yaşındasın", r"yaşın kaç", r"ne zaman doğdun", r"doğum günün ne zaman")
@@ -84,9 +86,23 @@ def anla(m, beklenen=None, ad=""):
         adlar = [a.lower() for a in re.findall(r"\w+", ad) if a.lower() not in ("bey", "hanım")]
         m = " ".join(w for w in m.split() if not any(difflib.SequenceMatcher(None, w, a).ratio() >= 0.7
                                                        for a in adlar + ["bey", "hanım"]))
+    # --- "benim sesimi tanıyorsun, oğlumun sesini tanımıyorsun, niye?"
+    kim = re.search(r"\b(oğl|kız|çocu|torun|eşim|hanım|annem|babam|kardeş|misafir|arkadaş)\w*", m)
+    if kim and re.search(r"\bses\w*", m) and re.search(r"tanı|anla|duy", m):
+        if re.match(r"oğl|kız|çocu|torun", kim.group(1)):
+            return ("Çocukların sesi daha ince ve hızlı olduğu için zorlanıyorum. Yakından, yavaş ve tane tane "
+                    "söylerse daha iyi anlarım. Bir de onunla birlikte sesimi tanı alıştırmasını yaparsanız, "
+                    "onun söyleyişini de öğrenirim."), None
+        return ("Herkesin söyleyişi farklı. Yakından ve tane tane konuşursa daha iyi anlarım. Onunla birlikte "
+                "sesimi tanı alıştırmasını yaparsanız onun söyleyişini de öğrenirim."), None
     # --- Esselam "siz nasılsınız?" diye sorduysa gelen cevap
     if beklenen == "hal" and len(m.split()) <= 8:
-        olumsuz = re.search(r"\b(değilim|değil|kötü\w*|hasta\w*|yorgun\w*|üzgün\w*|sıkıl\w*|sıkkın|ağrı\w*|"
+        # "teşekkür ederim, ben de iyiyim" çoğu zaman "ben değilim" diye duyulur; yalnız "değilim" olumsuz sayılmaz
+        if re.search(r"\b(?:ben de iyiyim|ben deyiyim|bende iyiyim|de iyiyim|deyiyim)\b", m) or \
+                (re.search(r"\bteşekkür|\bsağ ol", m) and re.search(r"\bben değilim$", m)):
+            m = "iyiyim"
+        olumsuz = re.search(r"\b((?:iyi|pek iyi|hiç iyi|rahat|keyifli|memnun|mutlu|sağlıklı|zinde|formda) değil\w*|"
+                            r"kötü\w*|hasta\w*|yorgun\w*|üzgün\w*|sıkıl\w*|sıkkın|ağrı\w*|"
                             r"moral\w*|keyifsiz\w*|bunaldım|stres\w*)\b", m)
         if olumsuz:
             return _kotu_hal(m, h), None
@@ -118,6 +134,11 @@ def anla(m, beklenen=None, ad=""):
     if KIMSIN.match(m):
         return (f"Benim adım Esselam{h}. Pardus için yapılmış, internetsiz çalışan sesli yardımcınızım. "
                 "Uygulama açar, hava ve namaz vakitlerini söyler, hatırlatma kurarım."), None
+    if TANIYOR.match(m):
+        if ad:
+            return (f"Tabii, sizi tanıyorum {ad}. Size böyle hitap ediyorum; değiştirmek isterseniz "
+                    "bana adım ... de diyebilirsiniz."), None
+        return "Henüz adınızı bilmiyorum. Bana adım ... de derseniz öğrenirim.", None
     if KIM_YAPTI.match(m):
         return ("Beni Süleyman Şişman insanlık yararına, Pardus için yaptı. Ücretsizim ve internetsiz çalışırım."), None
     if YAS.match(m):

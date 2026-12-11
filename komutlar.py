@@ -41,13 +41,26 @@ def sadelestir(metin):
     # cümle ortasında yeniden "Esselam" denmiş: "oyunlar aç, esselam, oyunlar aç"
     metin = re.sub(r"[\s,.!]+(?:e[sş]+\s?sel[aâ]m|[iı]s+\s?sel[aâ]m|eselam)\b[\s,.!]*", " ", metin).strip()
     metin = re.sub(r"[’'`´]", "", metin)
+    # Whisper hesabı rakam ve işaretle yazar: "9 x 9", "5+3", "10/2", "%15", "2,5" -> sözle söylenen biçim
+    metin = re.sub(r"(\d)\s*[×x*]\s*(?=\d)", r"\1 çarpı ", metin)
+    metin = re.sub(r"(\d)\s*\+\s*(?=\d)", r"\1 artı ", metin)
+    metin = re.sub(r"(\d)\s*[/÷]\s*(?=\d)", r"\1 bölü ", metin)
+    metin = re.sub(r"(\d)\s+[-−–]\s+(?=\d)", r"\1 eksi ", metin)
+    metin = re.sub(r"%\s*(\d)", r"yüzde \1", metin)
+    metin = re.sub(r"(\d)\.(\d{3})\b", r"\1\2", metin)              # 1.250 -> 1250
+    if "saat" not in metin:
+        metin = re.sub(r"(\d),(\d)", r"\1virgül\2", metin)          # 2,5 -> 2virgül5 (tek kelime kalsın)
     metin = re.sub(r"[^\wçğıöşü ]+", " ", metin)
     metin = re.sub(r"\s+", " ", metin).strip()
     for yanlis, dogru in DUZELTME.items():
         metin = re.sub(rf"\b{yanlis}\b", dogru, metin)
     # cümle sonundaki "aç" sık sık "ağaç / taç / araç" diye duyuluyor
     metin = re.sub(r"\b(ağacı|taç|haç|araç|açık|acı)$", "aç", metin)
-    if "saat" not in metin:
+    # "… kaç" bazen "… aç"ın yanlış duyuluşudur; ama hesapta, fiyatta, derecede gerçekten "kaç"tır
+    if "saat" not in metin and not re.search(r"\d|\b(artı|eksi|çarpı|bölü|kere|yüzde|üzeri|kök\w*|kare\w*|küp\w*|"
+                                             r"dolar|euro|avro|sterlin|altın|lira|derece|yaş\w*|kilo|metre|"
+                                             r"bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|yirmi|otuz|kırk|elli|"
+                                             r"altmış|yetmiş|seksen|doksan|yüz\w*|bin\w*)\b", metin):
         metin = re.sub(r"\bkaç$", "aç", metin)
     metin = re.sub(r"\bkapa$", "kapat", metin)
     # "saat 3 te" -> "saat 3te": sayıdan kopan eki geri yapıştır
@@ -539,18 +552,20 @@ dizisini dün bugün akşam""".split())
 def gecmis_konusu(k):
     """Geçmiş isteğindeki asıl konu: 'youtube geçmişime bak son abdülhamid bölümünü aç' -> 'abdülhamid'."""
     return " ".join(w for w in k if w not in GECMIS_AT and kok(w) not in GECMIS_AT and w not in DOLGU
-                    and not w.startswith(("geçmiş", "izledi", "istediğ", "bölüm", "video"))
+                    and not w.startswith(("geçmiş", "izledi", "istediğ", "bölüm", "video", "youtube", "yutub",
+                                          "oynat", "oynad", "oynar"))
                     and not icinde([w], TAKMA_AD["youtube"], 0.85))
 
 
-_GECMIS_ONBELLEK = {"zaman": 0.0, "satirlar": []}
+_GECMIS_ONBELLEK = {}
 
 
-def _youtube_satirlari():
-    """Chrome / Firefox geçmişindeki YouTube videoları: [(url, başlık, zaman)], yeniden eskiye."""
+def _gecmis_oku(desen, basliksiz=False):
+    """Chrome / Firefox geçmişinde adresi desene uyan sayfalar: [(url, başlık, zaman)], yeniden eskiye."""
     import time
-    if time.time() - _GECMIS_ONBELLEK["zaman"] < 20:
-        return _GECMIS_ONBELLEK["satirlar"]
+    kayit = _GECMIS_ONBELLEK.get(desen)
+    if kayit and time.time() - kayit[0] < 8:
+        return kayit[1]
     ev = Path.home()
     kaynaklar = []
     for profil in ("google-chrome", "chromium"):
@@ -560,9 +575,9 @@ def _youtube_satirlari():
         kaynaklar.append(("firefox", d))
     sorgu = {
         "chrome": "SELECT url, title, last_visit_time/1000000-11644473600 FROM urls "
-                  "WHERE url LIKE '%youtube.com/watch%' ORDER BY last_visit_time DESC LIMIT 3000",
+                  "WHERE url LIKE ? ORDER BY last_visit_time DESC LIMIT 3000",
         "firefox": "SELECT url, title, last_visit_date/1000000 FROM moz_places "
-                   "WHERE url LIKE '%youtube.com/watch%' ORDER BY last_visit_date DESC LIMIT 3000",
+                   "WHERE url LIKE ? ORDER BY last_visit_date DESC LIMIT 3000",
     }
     satirlar = []
     for tur, yol in kaynaklar:
@@ -570,13 +585,161 @@ def _youtube_satirlari():
             with tempfile.TemporaryDirectory() as gecici:
                 kopya = Path(gecici) / "gecmis.sqlite"
                 shutil.copy2(yol, kopya)  # tarayıcı açıkken dosya kilitli olur
+                for ek in ("-journal", "-wal"):  # henüz ana dosyaya yazılmamış son ziyaretler
+                    if Path(str(yol) + ek).exists():
+                        shutil.copy2(str(yol) + ek, str(kopya) + ek)
                 with sqlite3.connect(kopya) as db:
-                    satirlar += [(u, b, z or 0) for u, b, z in db.execute(sorgu[tur]).fetchall() if b]
+                    satirlar += [(u, b, z or 0) for u, b, z in db.execute(sorgu[tur], (desen,)).fetchall()
+                                 if b or basliksiz]
         except Exception:
             continue
     satirlar.sort(key=lambda x: x[2], reverse=True)
-    _GECMIS_ONBELLEK.update(zaman=time.time(), satirlar=satirlar)
+    _GECMIS_ONBELLEK[desen] = (time.time(), satirlar)
     return satirlar
+
+
+def _youtube_satirlari():
+    """Chrome / Firefox geçmişindeki YouTube videoları: [(url, başlık, zaman)], yeniden eskiye."""
+    return _gecmis_oku("%youtube.com/watch%")
+
+
+def _video_kimligi(url):
+    r = re.search(r"[?&]v=([\w-]{11})", url)
+    return r.group(1) if r else url
+
+
+def youtube_videolari():
+    """Geçmişteki YouTube videoları, her video bir kez: [(url, başlık, zaman)], yeniden eskiye."""
+    gorulen, liste = set(), []
+    for u, b, z in _youtube_satirlari():
+        v = _video_kimligi(u)
+        if v not in gorulen:
+            gorulen.add(v)
+            liste.append((u, b, z))
+    return liste
+
+
+# YouTube'da en son ne yapıldı (yalnızca işler yazar, anla() okur): "ilk videoyu aç", "başka bir şarkı çal",
+# "ondan önceki videoyu aç" gibi devam sözleri buna bakar.
+YT = {"arama": None, "arama_zaman": 0.0, "oynanan": [], "gecmis_sira": None, "gecmis_zaman": 0.0}
+YT_SURE = 1800          # yarım saat sonra "ilk videoyu aç" artık eski aramaya bakmaz
+
+
+def son_youtube_aramasi():
+    """Son yarım saatte YouTube'da aranan söz ve zamanı: Esselam'ın yaptığı ya da elle yapılan arama.
+    Yoksa (None, 0)."""
+    simdi = time.time()
+    esselam = (YT["arama"], YT["arama_zaman"]) if YT["arama"] else (None, 0.0)
+    elle = (None, 0.0)
+    for u, _b, z in _gecmis_oku("%youtube.com/results?search_query=%", basliksiz=True)[:1]:
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(u).query).get("search_query")
+        if q:
+            elle = (q[0].strip(), z)
+    soz, zaman = max(esselam, elle, key=lambda x: x[1])
+    if soz and simdi - zaman < YT_SURE:
+        return soz, zaman
+    return None, 0.0
+
+
+def _youtube_oynat(sorgu, ayar, sira=0, rastgele=False, yeni=False, icermeli=None):
+    """YouTube'da 'sorgu' aramasında çıkan bir videoyu doğrudan açar; söylenecek sözü döndürür.
+    sira: kaçıncı sonuç (0 = en üstteki), rastgele: ilk birkaç sonuçtan biri, yeni: daha önce açılmamış olan,
+    icermeli: başlığında bu geçen ilk sonuç (ör. '141. Bölüm')."""
+    import yetenekler as y
+    sonuclar = y.youtube_sonuclari(sorgu)
+    arama_adresi = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(sorgu)
+    if not sonuclar:
+        tarayici_ac(arama_adresi, ayar)
+        YT.update(arama=sorgu, arama_zaman=time.time(), oynanan=[])
+        return f"Videoyu seçemedim; YouTube'da {sorgu} aramasını açıyorum."
+    if YT["arama"] != sorgu:
+        YT["oynanan"] = []
+    secilen = None
+    if icermeli:
+        secilen = next((s for s in sonuclar if harfsiz(icermeli) in harfsiz(s[1])), None)
+    if secilen is None and (rastgele or yeni):
+        adaylar = [s for s in sonuclar[:10] if s[0] not in YT["oynanan"]] or sonuclar[:10]
+        secilen = random.choice(adaylar[:5]) if rastgele else adaylar[0]
+    if secilen is None:
+        if sira >= len(sonuclar):
+            return f"Arama sonuçlarında {len(sonuclar)} video var; o kadar aşağıda video yok."
+        secilen = sonuclar[sira]
+    YT.update(arama=sorgu, arama_zaman=time.time(), gecmis_sira=None)
+    YT["oynanan"].append(secilen[0])
+    tarayici_ac(f"https://www.youtube.com/watch?v={secilen[0]}", ayar)
+    return f"{okunur_baslik(secilen[1])}. Açıyorum." if secilen[1] else "Videoyu açıyorum."
+
+
+def okunur_baslik(baslik):
+    import yetenekler as y
+    return y.baslik_sadelestir((baslik or "").removesuffix(" - YouTube")) or "Video"
+
+
+def muzik_sozu_mu(k):
+    return any(w.startswith(("şarkı", "türkü", "müzi", "ilahi", "klip", "parça", "dinle", "dinlet", "marş", "kaside"))
+               or w in ("çal", "çalsana", "çalar", "çalın") for w in k)
+
+
+SIRA_SOZU = (("ilk", 0), ("birinci", 0), ("en üstteki", 0), ("ikinci", 1), ("üçüncü", 2), ("dördüncü", 3),
+             ("beşinci", 4), ("altıncı", 5))
+
+
+def youtube_devam_anla(m, k, ayar):
+    """YouTube'da az önce yapılana bağlı sözler:
+    'ekrandaki ilk videoyu aç', 'ikinci şarkıyı çal'  -> son aramadaki o sıradaki video
+    'başka bir şarkı çal', 'farklı bir video aç'      -> son aramadan başka bir video ya da geçmişte bir öncekisi
+    'ondan önceki videoyu aç', 'geçmişimdeki ikinci videoyu aç' -> tarayıcı geçmişinde geriye doğru"""
+    video = any(w.startswith(("video", "şarkı", "türkü", "sonuç", "çıkan", "klip", "parça", "ilahi")) for w in k)
+    fiil = any(w in ACMA or w.startswith(("aç", "çal", "oynat", "izle", "tıkla", "başlat", "dinle", "koy", "bas"))
+               for w in k) and not any(w.startswith(("açık", "kapat")) for w in k)
+    sira = next((i for soz, i in SIRA_SOZU if re.search(rf"\b{soz}", m)), None)
+    baska = any(w in ("başka", "farklı", "değişik", "diğer") for w in k)
+    onceki = any(w.startswith("önceki") for w in k)
+    if (baska or onceki) and any(w.startswith(("bölüm", "tane")) for w in k):
+        video = True                        # "başka bir tane çal", "ondan önceki bölümü aç"
+    if not (video and fiil):
+        return None
+    gecmis = any(w.startswith("geçmiş") for w in k)
+    simdi = time.time()
+    arama, arama_zaman = son_youtube_aramasi() if (sira is not None or baska) and not gecmis else (None, 0.0)
+    gecmis_yakin = YT["gecmis_sira"] is not None and simdi - YT["gecmis_zaman"] < YT_SURE
+    # geçmişte gezinme: "geçmişimdeki ikinci video", "ondan önceki video", geçmişten açtıktan sonra "başka video"
+    if gecmis and sira is not None:
+        hedef = sira
+    elif (onceki and (gecmis or gecmis_yakin)) or (baska and gecmis_yakin and YT["gecmis_zaman"] > arama_zaman):
+        hedef = (YT["gecmis_sira"] + 1) if gecmis_yakin else 1
+    else:
+        hedef = None
+    if hedef is not None:
+        videolar = youtube_videolari()
+        if hedef >= len(videolar):
+            return Cevap("Geçmişinizde daha eski bir YouTube videosu bulamadım.")
+        url, baslik, _ = videolar[hedef]
+
+        def ac():
+            YT.update(gecmis_sira=hedef, gecmis_zaman=time.time())
+            tarayici_ac(url, ayar)
+        return Cevap(f"{okunur_baslik(baslik)}. Açıyorum.", ac)
+    if arama and sira is not None:
+        return Cevap("", lambda: _youtube_oynat(arama, ayar, sira=sira))
+    if arama and baska:
+        return Cevap("", lambda: _youtube_oynat(arama, ayar, rastgele=muzik_sozu_mu(k), yeni=True))
+    if sira is not None and any(w.startswith("ekran") for w in k):
+        return Cevap("Ekranda hangi aramanın olduğunu bilemedim. Mesela: YouTube'da Neşet Ertaş çal deyin.")
+    return None
+
+
+def _gecmisten_ac(bulunan, ayar, ek="Açıyorum."):
+    """Geçmişte bulunan videoyu açar ve geçmişteki yerini hatırlar ("ondan önceki videoyu aç" için)."""
+    url, baslik, _ = bulunan
+    videolar = youtube_videolari()
+    vid = _video_kimligi(url)
+    sira = next((i for i, v in enumerate(videolar) if _video_kimligi(v[0]) == vid), 0)
+
+    def ac():
+        YT.update(gecmis_sira=sira, gecmis_zaman=time.time(), arama_zaman=0.0)
+        tarayici_ac(url, ayar)
+    return Cevap(f"{okunur_baslik(baslik)}. {ek}", ac)
 
 
 def _eslesir(k, baslik_kelime):
@@ -1517,7 +1680,9 @@ def yeni_yetenekler(m, k, ayar, hitap):
         return Cevap(f"{len(adlar)} uygulama açık: " + ", ".join(adlar) + ".")
 
     # --- ekran kaydı (GNOME'un kendi kaydedicisi)
-    if "ekran" in m and any(w.startswith(("kayd", "kayıt", "video")) for w in k) and "görüntüsü" not in m:
+    # "ekran kaydı al", "ekran videosu çek"; ama "ekrandaki ilk videoyu aç" YouTube isteğidir
+    if any(w in ("ekran", "ekranı", "ekranın") for w in k) and "görüntüsü" not in m and \
+            (any(w.startswith(("kayd", "kayıt")) for w in k) or re.search(r"\bekran(?:ın)? video", m)):
         hata = _yeni_eklenti(y)
         if hata:
             return hata
@@ -1685,8 +1850,9 @@ def ogrenme_anla(m, k, ayar):
             return Cevap("Henüz bana öğrettiğiniz bir komut yok. Mesela: Esselam, film modu dediğimde sesi yüzde "
                          "otuz yap ve rahatsız etme modunu aç, deyin.")
         return Cevap(f"{len(rut)} komutunuz var: " + "; ".join(f"{a}: {', '.join(v)}" for a, v in rut.items()) + ".")
-    if any(x in m for x in ("sesimi tanı", "sesimi öğren", "sesime alış", "beni tanı", "sesime göre ayarla",
-                            "telaffuzumu öğren", "konuşmama alış")):
+    # "sesimi tanı" bir istektir; "sesimi tanıyorsun ama oğlumunkini tanımıyorsun" bir soru (sohbet cevaplar)
+    if re.search(r"\b(?:sesimi tanı|sesimi öğren|sesime alış|beni tanı|sesime göre ayarla|telaffuzumu öğren|"
+                 r"konuşmama alış)", m) and not re.search(r"\btanı(?:yo|mıyo|yamıyo|yamı|mı)", m):
         c = Cevap("", None)
         c.alistirma = True
         return c
@@ -1954,7 +2120,12 @@ def yetenek_anla(m, k, ayar, hitap):
     if r:
         return _sehir_ayarla(r.group(1), ayar, hitap)
 
-    # --- hesap: "yirmi üç çarpı on dört kaç", "iki yüzün yüzde on beşi"
+    # --- hesap: "yirmi üç çarpı on dört kaç", "iki yüzün yüzde on beşi", "27'nin küp kökü", "12'nin karesi"
+    ozel = y.ozel_hesap(k)
+    if ozel == "eksi":
+        return Cevap("Eksi sayıların karekökü gerçek sayı değildir.")
+    if ozel is not None:
+        return Cevap(f"Sonuç {'yaklaşık ' if ozel != int(ozel) else ''}{y._ondalik(ozel)}.")
     if any(w in y.ISLECLER for w in k):
         sonuc = y.hesapla(k)
         if sonuc == "sifira":
@@ -2039,9 +2210,12 @@ def yetenek_anla(m, k, ayar, hitap):
     if m in ("devam et", "devam ettir", "oynat", "müziği aç", "videoyu oynat", "devam", "videoya devam et",
              "müziğe devam et", "kaldığı yerden devam et") and y.calan_var("Paused"):
         return Cevap("", lambda: y.medya("Play"))
-    if any(x in m for x in ("sonraki", "sıradaki", "geç")) and any(x in m for x in ("şarkı", "video", "parça")):
+    # "geçmişimdeki son videoyu aç" içindeki "geç" sonraki şarkıya geçmek değildir: kelimeye bak
+    gecmis_sozu = any(w.startswith("geçmiş") for w in k)
+    if (any(w.startswith(("sonraki", "sıradaki")) for w in k) or any(w in ("geç", "geçir", "atla") for w in k)) \
+            and any(x in m for x in ("şarkı", "video", "parça")) and not gecmis_sozu:
         return Cevap("", lambda: y.medya("Next"))
-    if "önceki" in m and any(x in m for x in ("şarkı", "video", "parça")):
+    if "önceki" in m and any(x in m for x in ("şarkı", "video", "parça")) and not gecmis_sozu:
         return Cevap("", lambda: y.medya("Previous"))
 
     # --- pil
@@ -2176,6 +2350,13 @@ def yetenek_anla(m, k, ayar, hitap):
                  r"hakkında bilgi|kaç yaşında)$", m)
     if r and r.group(1) not in ("sen", "siz", "bu", "o", "şu", "senin adın", "adın", "saat", "bugün"):
         konu = r.group(1)
+        # "9 9 nedir", "27nin küp köpüğü nedir": sayılı bir şey Vikipedi'de aranmaz, anlaşılamamış bir hesaptır
+        sayilar = [x for x in y.sayilari_oku(konu.split()) if not isinstance(x, str)]
+        yalniz_sayi = len(konu.split()) >= 2 and all(y._kelime_sayi(w) is not None for w in konu.split())
+        if sayilar and (len(sayilar) >= 2 or yalniz_sayi or re.search(r"\b(kök|kare|küp|çarp|bölü|artı|eksi|üzeri|kere|toplam|"
+                                                       r"fark|hesap|sayısı)", konu)):
+            return Cevap("Bu hesabı anlayamadım. Mesela: dokuz çarpı dokuz, ya da yirmi yedinin küp kökü "
+                         "diyebilirsiniz.", devam_dinle=True)
         try:
             bulunan = y.vikipedi(konu)
         except Exception:
@@ -2187,7 +2368,7 @@ def yetenek_anla(m, k, ayar, hitap):
             tutan = sum(1 for a in onemli if any(benzer(a, b, 0.88) for b in metin_))
             return onemli and tutan / len(onemli) >= 0.6
         if bulunan and bulunan[1] and ilgili(*bulunan):
-            return Cevap(bulunan[1])
+            return _zayif(Cevap(bulunan[1]))
         tekil = re.sub(r"(lar|ler)(ı|i|ın|in|a|e)?\b", "", konu).strip()    # "termal diyotlar" -> "termal diyot"
         if tekil and tekil != konu:
             try:
@@ -2197,11 +2378,13 @@ def yetenek_anla(m, k, ayar, hitap):
             if bulunan and bulunan[1]:
                 konu_eski, konu = konu, tekil
                 if ilgili(*bulunan):
-                    return Cevap(bulunan[1])
+                    return _zayif(Cevap(bulunan[1]))
                 konu = konu_eski
         adres = "https://www.google.com/search?q=" + urllib.parse.quote(konu)
-        return Cevap(f"Vikipedi'de {konu} hakkında bir şey bulamadım{hitap}. İnternette aratayım mı? Evet ya da hayır "
-                     "deyin.", onay=lambda: (tarayici_ac(adres, ayar), Cevap(f"{konu} için arama sonuçlarını açtım."))[1])
+        c = Cevap(f"Vikipedi'de {konu} hakkında bir şey bulamadım{hitap}. İnternette aratayım mı? Evet ya da hayır "
+                  "deyin.", onay=lambda: (tarayici_ac(adres, ayar), Cevap(f"{konu} için arama sonuçlarını açtım."))[1])
+        c.arama = True                       # son çare: önce öbür duyuluş ve Bilge denensin
+        return c
     return None
 
 
@@ -2234,7 +2417,7 @@ def anla(metin, ayar):
         rutin_anla(m, k, ayar) or liste_anla(m, k) or dikte_anla(metin, m)
     if cevap:
         return cevap
-    cevap = namaz_bildirim_anla(m, k, ayar) or tekrar_anla(m, k, ayar, hitap)
+    cevap = namaz_bildirim_anla(m, k, ayar) or tekrar_anla(m, k, ayar, hitap) or youtube_devam_anla(m, k, ayar)
     if cevap:
         return cevap
     # --- "dosyayı kaydet" bir belge kısayoludur, takvim kaydı değil
@@ -2289,17 +2472,16 @@ def anla(metin, ayar):
         konu = " ".join(w for w in gecmis_konusu(k).split() if not w.startswith(("sonraki", "yeni")))
         bulunan = youtube_gecmisi(konu) or youtube_gecmisi(konu, gevsek=True)
         if bulunan and sonraki:
-            # "Payitaht Abdülhamid 140. Bölüm" -> YouTube'da "Payitaht Abdülhamid 141. Bölüm" ara
+            # "Payitaht Abdülhamid 140. Bölüm" -> "Payitaht Abdülhamid 141. Bölüm"ü bulup doğrudan aç
             baslik = bulunan[1].removesuffix(" - YouTube")
             r = re.search(r"(\d+)\s*\.?\s*[Bb]ölüm", baslik)
             if r:
-                yeni = baslik[:r.start()] + f"{int(r.group(1)) + 1}. Bölüm"
-                adres = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(yeni)
-                return Cevap(f"Son izlediğiniz {r.group(1)}. bölümdü. {int(r.group(1)) + 1}. bölümü buluyorum.",
-                             lambda: tarayici_ac(adres, ayar))
+                n = int(r.group(1)) + 1
+                yeni = baslik[:r.start()].strip(" -|:") + f" {n}. Bölüm"
+                return Cevap(f"Son izlediğiniz {r.group(1)}. bölümdü. {n}. bölümü buluyorum.",
+                             lambda: _youtube_oynat(yeni, ayar, icermeli=f"{n}. bölüm"))
         if bulunan:
-            url, baslik, _ = bulunan
-            return Cevap(f"{baslik.removesuffix(' - YouTube')}. Açıyorum.", lambda: tarayici_ac(url, ayar))
+            return _gecmisten_ac(bulunan, ayar)
         if konu:
             adres = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(konu)
             return Cevap(f"Geçmişinizde {konu} bulamadım. YouTube'da arıyorum.",
@@ -2311,9 +2493,7 @@ def anla(metin, ayar):
         konu = konu_cikar(k, ["video", "videosu", "videoyu", "izlediğimiz", "izlediğim", "bölüm", "dizi"])
         bulunan = youtube_gecmisi(konu) or youtube_gecmisi(konu, gevsek=True)
         if bulunan:
-            url, baslik, _ = bulunan
-            return Cevap(f"{baslik.removesuffix(' - YouTube')}. Kaldığınız yerden açıyorum.",
-                         lambda: tarayici_ac(url, ayar))
+            return _gecmisten_ac(bulunan, ayar, "Kaldığınız yerden açıyorum.")
         if konu:
             adres = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(konu)
             return Cevap(f"Geçmişte {konu} bulamadım. YouTube'da arıyorum.",
@@ -2321,19 +2501,29 @@ def anla(metin, ayar):
 
     # --- YouTube'da bir şey arama / izleme
     if youtube:
-        konu = konu_cikar(k, ["video", "videosu", "videoyu", "videolar"])
+        konu = konu_cikar(k, ["video", "videosu", "videoyu", "videolar", "diye", "tane", "adlı", "isimli"])
+        muzik = muzik_sozu_mu(k)
+        oynat = muzik or izle or any(w.startswith(("oynat", "çal", "dinle")) for w in k)
         # Yorum: daha önce izlenen bir şey söylendiyse (ör. "Abdülhamit") aramak yerine geçmişten aç.
-        # Açıkça "ara" denirse YouTube'da arar.
-        if konu and not ara:
+        # Şarkı isteğinde geçmişe bakılmaz: hep aynı şarkı çalmasın. Açıkça "ara" denirse YouTube'da arar.
+        if konu and not ara and not muzik:
             bulunan = youtube_gecmisi(konu, gevsek=True)
             if bulunan:
-                url, baslik, _ = bulunan
-                return Cevap(f"Geçmişinizden açıyorum: {baslik.removesuffix(' - YouTube')}. "
-                             "Aramamı isterseniz: Esselam, YouTube'da ara deyin.",
-                             lambda: tarayici_ac(url, ayar))
+                c = _gecmisten_ac(bulunan, ayar)
+                c.soz = (f"Geçmişinizden açıyorum: {okunur_baslik(bulunan[1])}. "
+                         "Aramamı isterseniz: Esselam, YouTube'da ara deyin.")
+                return c
+        if konu and (oynat or (ac and not ara)):
+            # "YouTube'da Neşet Ertaş çal" -> ilk videoyu doğrudan aç; "bir şarkı çal" -> ilk birkaçından biri
+            rastgele = muzik and any(w in ("bir", "birkaç", "rastgele", "herhangi") for w in k)
+            return Cevap("", lambda: _youtube_oynat(konu, ayar, rastgele=rastgele))
         if konu and (ara or izle or ac):
             adres = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(konu)
-            return Cevap(f"YouTube'da {konu} arıyorum.", lambda: tarayici_ac(adres, ayar))
+
+            def arat():
+                YT.update(arama=konu, arama_zaman=time.time(), oynanan=[])
+                tarayici_ac(adres, ayar)
+            return Cevap(f"YouTube'da {konu} arıyorum.", arat)
         return Cevap("YouTube'u açıyorum.", lambda: tarayici_ac("https://www.youtube.com", ayar))
 
     # --- sık kullanılan siteler: Instagram, WhatsApp Web, e-Devlet...
@@ -2344,7 +2534,8 @@ def anla(metin, ayar):
 
     # --- Google'da arama
     if (google and (ara or len(k) > 2)) or (ara and len(k) >= 2):
-        konu = konu_cikar(k, ["internette", "internet", "google'da", "googleda"])
+        konu = konu_cikar(k, ["internette", "internet", "google'da", "googleda", "konuyu", "konusunu", "konuda",
+                              "araştır", "araştırır", "araştırsana", "hakkında", "bilgi"])
         if konu:
             adres = "https://www.google.com/search?q=" + urllib.parse.quote(konu)
             return Cevap(f"{konu} için arama yapıyorum.", lambda: tarayici_ac(adres, ayar))
@@ -2451,10 +2642,17 @@ def anla(metin, ayar):
     return Cevap(random.choice(sohbet.ANLAMADIM), devam_dinle=True)
 
 
+def _zayif(cevap):
+    """Genel bir cevap (Vikipedi özeti): öbür duyuluş daha belirli bir şey anladıysa o yeğlenir."""
+    cevap.zayif = True
+    return cevap
+
+
 def anlasildi(cevap):
     """Cevap gerçekten bir şey anlamış mı (yoksa 'anlayamadım / bulamadım' mı)?"""
     soz = cevap.soz or ""
-    if soz.startswith(("Bunu henüz anlayamadım", "Bunu henüz bilmiyorum", "Anlayamadım, kusura", "Sizi duyamadım")) \
+    if soz.startswith(("Bunu henüz anlayamadım", "Bunu henüz bilmiyorum", "Anlayamadım, kusura", "Sizi duyamadım",
+                       "Bu hesabı anlayamadım")) \
             or "adında bir uygulama bulamadım" in soz \
             or "penceresi bulamadım" in soz or "hakkında bir bilgi bulamadım" in soz:
         return False
@@ -2521,8 +2719,15 @@ def anla_en_iyi(adaylar, ayar):
     if len(adaylar) > 1 and sadelestir(adaylar[1]) in set(komut_kaliplari()):
         adaylar = [adaylar[1], adaylar[0]]
     ilk = None
+    zayif = None
     for aday in adaylar:
         cevap = anla_coklu(aday, ayar)
+        if anlasildi(cevap) and getattr(cevap, "zayif", False):
+            # Vikipedi özeti gibi genel bir cevap: öbür duyuluş bir hesap/komut olarak anlaşılıyorsa o doğrudur
+            # ("27nin küp köpüğü nedir" değil "27nin küp kökü nedir")
+            cevap.metin = cevap.metin or aday
+            zayif = zayif or cevap
+            continue
         if anlasildi(cevap) and not getattr(cevap, "arama", False):
             cevap.metin = cevap.metin or aday
             return cevap
@@ -2531,6 +2736,8 @@ def anla_en_iyi(adaylar, ayar):
             ilk = cevap                      # internette aratma önerisi en son çare
         else:
             ilk = ilk or cevap
+    if zayif:
+        return zayif
     reddedilen = ogrenme.reddedilenler()
     for aday in adaylar:
         kalip, oran = yakin_komut(aday, reddedilen)
@@ -2556,8 +2763,17 @@ def anla_en_iyi(adaylar, ayar):
         soru.red = hayir
         soru.metin = kalip
         return soru
-    bilge_soru = _bilgeye_sor(adaylar, ayar, reddedilen)
-    return bilge_soru or ilk
+    bilge_soru, danisildi = _bilgeye_sor(adaylar, ayar, reddedilen)
+    if bilge_soru:
+        return bilge_soru
+    if danisildi and ilk is not None and not getattr(ilk, "arama", False) and \
+            (ilk.soz or "").startswith(("Bunu henüz", "Anlayamadım")):
+        # Bilge'ye danışıldığı duyulsun: kullanıcı Bilge'nin çalışıp çalışmadığını bilsin
+        ilk.soz = random.choice(("Bilge'ye de danıştım ama ne demek istediğinizi çıkaramadık. "
+                                 "Başka türlü söyler misiniz?",
+                                 "Bilge'yle birlikte düşündük, anlayamadık. Bir daha, başka türlü söyler misiniz?"))
+        ilk.devam_dinle = True
+    return ilk
 
 
 BILGE_BILDIR = None       # esselam.py doldurur: Bilge'ye danışılırken camda yazı göstermek için
@@ -2626,15 +2842,17 @@ def bilge_kalip_listesi():
 
 def _bilgeye_sor(adaylar, ayar, reddedilen):
     """Esselam kendi kurallarıyla anlayamadığında (zorlanınca) Bilge'den anlamca en yakın komutu ister.
-    Bilge kurulu ve ayarlardan açık değilse hiçbir şey yapmaz. Her zaman "şunu mu dediniz?" diye sorar."""
+    Bilge kurulu ve ayarlardan açık değilse hiçbir şey yapmaz. Her zaman "şunu mu dediniz?" diye sorar.
+    Dönüş: (soru ya da None, Bilge'ye gerçekten danışıldı mı)"""
+    danisildi = False
     try:
         import bilge
         if not bilge.acik(ayar):
-            return None
+            return None, False
         kaliplar = bilge_kalip_listesi()
         if not bilge.komutlar_hazir_mi(kaliplar):
             bilge.arka_planda_hazirla(kaliplar)      # ilk sefer: arka planda hazırlansın, bu sefer bekletme
-            return None
+            return None, False
         import ogrenme
         for aday in adaylar:
             m = sadelestir(aday)
@@ -2643,6 +2861,7 @@ def _bilgeye_sor(adaylar, ayar, reddedilen):
             if BILGE_BILDIR:
                 BILGE_BILDIR()
             yakinlar = bilge.en_yakin(m, kaliplar)
+            danisildi = True
             _gunluk(f"Bilge'ye danışıldı: {m!r} → " + ", ".join(f"{k} ({b:.2f})" for k, b in yakinlar))
             for kalip, benzerlik in yakinlar:
                 kalip = BILGE_ORNEKLERI.get(kalip, kalip)      # örnek cümle ise karşılığı olan komut
@@ -2653,7 +2872,7 @@ def _bilgeye_sor(adaylar, ayar, reddedilen):
                     continue
                 cevap.metin = kalip
                 if cevap.onay:
-                    return cevap
+                    return cevap, True
                 duyulanlar = list(adaylar)
 
                 def evet(c=cevap, k=kalip, d=duyulanlar):
@@ -2667,10 +2886,11 @@ def _bilgeye_sor(adaylar, ayar, reddedilen):
                 soru = Cevap(f"“{kalip}” mi demek istediniz? Evet ya da hayır deyin.", onay=evet)
                 soru.red = hayir
                 soru.metin = kalip
-                return soru
+                return soru, True
     except Exception as hata:
         print("Bilge'ye sorulamadı:", hata)
-    return None
+        _gunluk(f"Bilge'ye sorulamadı: {hata!r}")
+    return None, danisildi
 
 
 BAGLAC = r"\b(?:ve sonra|ondan sonra|sonra da|daha sonra|sonra|ardından|ayrıca|ve)\b"

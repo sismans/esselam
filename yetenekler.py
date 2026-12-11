@@ -45,14 +45,15 @@ _SAYI_EKLERI = ("ün", "un", "in", "ın", "nin", "nın", "nun", "nün", "ü", "u
                 "ye", "ya", "de", "da", "te", "ta", "den", "dan", "ten", "tan", "si", "sı", "su", "sü", "inde", "ında", "ünde", "unda", "nde", "nda", "ine", "ına", "üne", "una")
 
 
-ISLECLER = {"artı": "+", "eksi": "-", "çarpı": "*", "kere": "*", "kez": "*", "bölü": "/", "yüzde": "%"}
+ISLECLER = {"artı": "+", "eksi": "-", "çarpı": "*", "kere": "*", "kez": "*", "x": "*", "bölü": "/", "yüzde": "%",
+            "üzeri": "^", "üssü": "^"}
 
 
 def _kelime_sayi(k):
     """Tek kelimenin sayı değeri (ekli olabilir): 'yüzün' -> 100, '25i' -> 25."""
-    r = re.fullmatch(r"(\d+(?:[.,]\d+)?)[a-zçğıöşü]*", k)
+    r = re.fullmatch(r"(\d+)(?:virgül(\d+))?[a-zçğıöşü]*", k)       # "2virgül5" = 2,5 (sadeleştirmeden)
     if r:
-        return float(r.group(1).replace(",", "."))
+        return float(r.group(1) + ("." + r.group(2) if r.group(2) else ""))
     if k in ISLECLER:
         return None
     degerler = dict(BIRLER, yüz=100, **BUYUK)
@@ -96,8 +97,18 @@ def sayilari_oku(kelimeler):
         islec = ISLECLER.get(k)
         if islec:
             cikti.append(islec)
+        elif k == "virgül":
+            cikti.append(",")
     bitir()
-    return cikti
+    # "iki virgül beş" -> 2,5 ; "üç virgül on dört" -> 3,14
+    i = 1
+    while i < len(cikti) - 1:
+        a, b = cikti[i - 1], cikti[i + 1]
+        if cikti[i] == "," and not isinstance(a, str) and not isinstance(b, str) and b == int(b):
+            cikti[i - 1:i + 2] = [a + b / 10 ** len(str(int(b)))]
+        else:
+            i += 1
+    return [x for x in cikti if x != ","]
 
 
 def hesapla(kelimeler):
@@ -118,17 +129,19 @@ def hesapla(kelimeler):
             dizi[i:i + 3] = [dizi[i + 2] * oran / 100]
         else:
             return None
-    # önce çarpma/bölme, sonra toplama/çıkarma
+    # önce üs, sonra çarpma/bölme, sonra toplama/çıkarma
     try:
-        for islecler in (("*", "/"), ("+", "-")):
+        for islecler in (("^",), ("*", "/"), ("+", "-")):
             i = 1
             while i < len(dizi) - 1:
                 if dizi[i] in islecler:
                     a, b = dizi[i - 1], dizi[i + 1]
                     if isinstance(a, str) or isinstance(b, str):
                         return None
+                    if dizi[i] == "^" and abs(b) > 1000:
+                        return None
                     sonuc = {"*": lambda: a * b, "/": lambda: a / b, "+": lambda: a + b,
-                             "-": lambda: a - b}[dizi[i]]()
+                             "-": lambda: a - b, "^": lambda: a ** b}[dizi[i]]()
                     dizi[i - 1:i + 2] = [sonuc]
                 else:
                     i += 1
@@ -137,6 +150,45 @@ def hesapla(kelimeler):
     if len(dizi) != 1 or isinstance(dizi[0], str):
         return None
     return dizi[0]
+
+
+_HESAP_DOLGU = {"sayısının", "sayının", "sayı", "sayısı", "nedir", "kaçtır", "kaç", "ne", "eder", "yapar",
+                "hesapla", "bul", "söyle", "acaba", "bana", "kökünü", "olur", "aç"}
+
+
+def ozel_hesap(kelimeler):
+    """Kök, kare, küp: "27'nin küp kökü", "yüz kırk dörtün karekökü", "on ikinin karesi", "üçün küpü".
+    Ses tanıma "küp kökü"nü "küp köpüğü" diye duyabilir; küpün yanındaki "kök/köp…" kök sayılır.
+    Dönüş: sonuç (sayı) ya da None."""
+    k = [w for w in kelimeler if w not in _HESAP_DOLGU]
+    metin = " ".join(k)
+    r = (re.search(r"\b(?P<islem>karekök\w*|kare kök\w*|kare köp\w*)", metin) or
+         re.search(r"\b(?P<islem>küp ?k[öo][kp]\w*|küpkök\w*)", metin) or
+         re.search(r"\b(?P<islem>karesi\w*|karesini)\b", metin) or
+         re.search(r"\b(?P<islem>küpü\w*)\b", metin))
+    if not r:
+        return None
+    islem = r.group("islem")
+    once, sonra = metin[:r.start()].split(), metin[r.end():].split()
+    dizi = sayilari_oku(once) or sayilari_oku(sonra)
+    if len(dizi) == 2 and dizi[0] == "-" and not isinstance(dizi[1], str):
+        dizi = [-dizi[1]]                                         # "eksi sekizin küp kökü"
+    if len(dizi) != 1 or isinstance(dizi[0], str):
+        return None
+    x = dizi[0]
+    if islem.startswith("kare") and " " not in islem.strip() and not islem.startswith("karek"):
+        return x * x                                              # karesi
+    if islem.startswith("küpü"):
+        return x ** 3
+    if islem.startswith("küp"):
+        kok = abs(x) ** (1 / 3)
+        if abs(round(kok) ** 3 - abs(x)) < 1e-9:
+            kok = round(kok)
+        return kok if x >= 0 else -kok
+    if x < 0:
+        return "eksi"
+    kok = math.sqrt(x)
+    return round(kok) if abs(round(kok) ** 2 - x) < 1e-9 else kok
 
 
 # ================================================================ konum (şehir)
@@ -1468,3 +1520,83 @@ def kisik_onar():
             kalan.append(k)                   # uygulama yeniden çalınca onarılacak
     _kisik_yaz(kalan)
     return onarilan
+
+
+# ================================================================ YouTube arama sonuçları
+
+_YT_ONBELLEK = {}
+
+
+def youtube_sonuclari(sorgu, zaman_asimi=8):
+    """YouTube'da 'sorgu' aranınca çıkan videolar: [(video_kimliği, başlık)], en üstteki önce.
+    Hesap ya da anahtar gerekmez; YouTube'un herkese açık arama sayfası okunur. Bağlanamazsa []."""
+    anahtar = sorgu.strip().lower()
+    kayit = _YT_ONBELLEK.get(anahtar)
+    if kayit and time.time() - kayit[0] < 600:
+        return kayit[1]
+    adres = ("https://www.youtube.com/results?search_query=" + urllib.parse.quote(sorgu) +
+             "&sp=EgIQAQ%253D%253D&hl=tr&gl=TR")                    # yalnızca videolar
+    istek = urllib.request.Request(adres, headers={
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+        "Accept-Language": "tr-TR,tr;q=0.9", "Cookie": "CONSENT=YES+1; SOCS=CAI"})
+    sayfa = ""
+    for _deneme in range(3):     # takılırsa ya da YouTube arada bir başka sayfa düzeni gönderirse yeniden dene
+        try:
+            with urllib.request.urlopen(istek, timeout=zaman_asimi) as yanit:
+                sayfa = yanit.read().decode("utf-8", "replace")
+        except Exception:
+            continue
+        if '"videoRenderer"' in sayfa:
+            break
+    if not sayfa:
+        return []
+    sonuc = []
+    veri = re.search(r"var ytInitialData = (\{.*?\});</script>", sayfa)
+    if veri:
+        try:
+            yigin = [json.loads(veri.group(1))]
+            while yigin and len(sonuc) < 20:
+                o = yigin.pop()
+                if isinstance(o, dict):
+                    v = o.get("videoRenderer")
+                    if isinstance(v, dict) and v.get("videoId"):
+                        baslik = "".join(r.get("text", "") for r in v.get("title", {}).get("runs", []))
+                        sonuc.append((v["videoId"], baslik.strip()))
+                        continue
+                    yigin.extend(reversed(list(o.values())))
+                elif isinstance(o, list):
+                    yigin.extend(reversed(o))
+        except ValueError:
+            sonuc = []
+    if not sonuc:                                   # sayfa yapısı değişirse kaba yol
+        for r in re.finditer(r'"videoRenderer":\{"videoId":"([\w-]{11})"(.{0,3000}?)"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"',
+                             sayfa):
+            if r.group(1) not in [v for v, _ in sonuc]:
+                try:
+                    baslik = json.loads('"' + r.group(3) + '"')
+                except ValueError:
+                    baslik = ""
+                sonuc.append((r.group(1), baslik))
+            if len(sonuc) >= 20:
+                break
+    if not sonuc:                                   # hiçbiri olmadı: başlıksız da olsa video kimlikleri
+        for vid in re.findall(r'"videoId":"([\w-]{11})"', sayfa):
+            if vid not in [v for v, _ in sonuc]:
+                sonuc.append((vid, ""))
+            if len(sonuc) >= 10:
+                break
+    if sonuc:
+        _YT_ONBELLEK[anahtar] = (time.time(), sonuc)
+    return sonuc
+
+
+def baslik_sadelestir(baslik):
+    """Video başlığını sesli okunacak hâle getirir: emoji, #etiket, 'Official Video' gibi ekler atılır."""
+    t = re.sub(r"#\w+", " ", baslik or "")
+    t = re.sub(r"[\(\[]\s*(?:official|resmi|offical|lyric|lyrics|hd|4k|klip|video|audio|music video)[^\)\]]*[\)\]]",
+               " ", t, flags=re.I)
+    t = "".join(ch if (ch.isalnum() or ch in " .,:;'!?&-–/") else " " for ch in t)
+    parcalar = [p.strip(" -–:") for p in re.split(r"\s[|/–]\s|\s-\s(?=[A-ZÇĞİÖŞÜ0-9])|\s{3,}", t) if p.strip(" -–:")]
+    t = " - ".join(parcalar[:2]) if parcalar else ""
+    t = re.sub(r"\s+", " ", t).strip(" -–:.")
+    return t[:90].rsplit(" ", 1)[0] if len(t) > 90 else t

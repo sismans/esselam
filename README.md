@@ -58,7 +58,13 @@ Esselam sadece **"Esselam"** diye başlayan cümleleri dinler. Diğer konuşmala
 - "Esselam, iptal et": kurulu kapatmayı iptal eder
 - "Esselam, bilgisayarı kapat": önce "Emin misiniz?" diye sorar, "evet" derseniz kapatır
 - "Esselam, nasılsın", "…saat kaç", "…sesi kıs", "…hesap makinesini aç"
-- "Esselam, YouTube'da … aç", "…Google'da … ara"
+- "Esselam, YouTube'da Neşet Ertaş çal": ilk çıkan videoyu doğrudan açar; "…bir şarkı çal" derseniz ilk
+  birkaç sonuçtan birini seçer; "…YouTube'da … ara" derseniz arama sayfasını açar
+- "Esselam, ilk videoyu aç", "…ekrandaki ikinci videoyu aç": son YouTube aramasındaki o videoyu açar
+- "Esselam, başka bir şarkı çal": aynı aramadan daha önce açılmamış bir video
+- "Esselam, YouTube geçmişimdeki son videoyu aç", ardından "…ondan önceki videoyu aç": geçmişte geriye gider;
+  "…geçmişimdeki üçüncü videoyu aç" da olur
+- "Esselam, Google'da … ara"
 - Siteler: "Esselam, Instagram'a gir", "…WhatsApp'ı aç", "…Facebook'u aç", "…e-Devlet'i aç",
   "…maillerimi aç", "…haberleri aç", "…haritayı aç" (ayrıca X/Twitter, TikTok, Spotify, Netflix, Telegram,
   LinkedIn, Vikipedi, Google Çeviri, EBA)
@@ -113,7 +119,7 @@ kurar. **Kurulumdan ya da güncellemeden sonra bir kez oturumu kapatıp açın.*
 | "…hava nasıl?", "…yarın hava nasıl?", "…yağmur yağacak mı?" | Hava durumunu söyler | gerekir |
 | "…namaz vakitleri", "…öğle ezanı ne zaman?", "…iftara ne kadar var?", "…yarın imsak kaçta?" | Diyanet yöntemiyle hesaplar | gerekmez |
 | "…dolar kaç lira?", "…yüz euro kaç lira?" | Döviz kuru | gerekir |
-| "…yirmi üç çarpı on dört kaç?", "…iki yüzün yüzde on beşi" | Hesap yapar | gerekmez |
+| "…yirmi üç çarpı on dört kaç?", "…iki yüzün yüzde on beşi", "…yirmi yedinin küp kökü", "…yüz kırk dörtün karekökü", "…on ikinin karesi", "…iki üzeri on", "…iki virgül beş çarpı dört" | Hesap yapar | gerekmez |
 | "…Mimar Sinan kimdir?", "…fotosentez nedir?" | Vikipedi'den kısa bilgi okur | gerekir |
 | "…durdur", "…devam et", "…sonraki şarkı" | Çalan müziği / YouTube videosunu kontrol eder | gerekmez |
 | "…şarjım kaç?", "…ekran görüntüsü al" | Pil durumu, ekran görüntüsü (Resimler'e) | gerekmez |
@@ -232,12 +238,13 @@ simgesi yalnız ayar kaydedilirken o siteden bir kez indirilir) ya da kendi resi
 Esselam iki aşamada dinler:
 1. Küçük ses modeli (Vosk) sürekli ama yalnızca biri konuşurken çalışır ve "Esselam" sözünü bekler.
 2. "Esselam" denince cümle bir de Whisper (whisper.cpp, small, ~190 MB) ile çözülür (birkaç saniye; bilinen komut birebir duyulduysa hiç beklemez).
-   Whisper'ın duyduğu kelimeler gerçek Türkçe kelimelerse ona, değilse küçük modelin duyduğuna güvenilir;
+   Whisper'ın duyduğu kelimelerin en az yarısı gerçek Türkçe kelimeyse ona, değilse küçük modelin duyduğuna güvenilir;
    biri anlaşılamazsa diğeri denenir. Bilinen kısa komutlarda ("masaüstünü getir") küçük model önceliklidir.
 
 Ayarlar → Gelişmiş anlama ile kapatılabilir (çok eski bilgisayarlarda).
 Ayrıca Esselam yorum yapar: YouTube'da daha önce izlediğiniz bir şey söylenirse (ör. "Abdülhamit")
-aramak yerine geçmişinizdeki son videoyu açar; aramak için "ara" demeniz yeterli.
+aramak yerine geçmişinizdeki son videoyu açar; aramak için "ara" demeniz yeterli. Şarkı isteklerinde
+("…çal", "…dinle") geçmişe bakılmaz, hep aynı şarkı çalmasın diye YouTube'da yeniden aranır.
 
 ## Akıllı mod (isteğe bağlı)
 Bilgisayarda [Ollama](https://ollama.com) kuruluysa ve bir model indirilmişse, asistanın anlamadığı sorular bu yerel yapay zekâya sorulur.

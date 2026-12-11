@@ -288,9 +288,11 @@ def whisper_temizle(metin, uyandirma=True):
     return re.sub(r"\s+", " ", metin).strip(" .,!?")
 
 
-def whisper_temiz_mi(metin, model, esik=0.85):
-    """Whisper'ın duyduğu kelimelerin çoğu gerçek Türkçe kelime mi? (ses modelinin sözlüğüne göre)
-    Gürültüde Whisper 'hafaya', 'satsana' gibi uydurma kelimeler üretebilir."""
+def whisper_temiz_mi(metin, model, esik=0.5):
+    """Whisper'ın duyduğu kelimelerin en az yarısı gerçek Türkçe kelime mi? (ses modelinin sözlüğüne göre)
+    Gürültüde Whisper 'hafaya', 'satsana' gibi uydurma kelimeler üretebilir.
+    Eşik ölçüldü (40 gürültülü cümle, Whisper small): yarıdan azı gerçekse Whisper tamamen uydurmuş oluyor;
+    yarı ve üstündeyse Whisper hafif modelden daha doğru. 0,85 → %29,9 hata, 0,5 → %25 hata."""
     if model is None:
         return True
     from komutlar import kucult
