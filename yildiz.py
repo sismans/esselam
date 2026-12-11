@@ -725,12 +725,18 @@ class YildizPencere(Gtk.Window):
         metin(cr, ayarlar.HAKKINDA, cx, cy - 12, 11, (*ALTIN, 1), genislik=250)
         metin(cr, "Ücretsiz • İnternetsiz çalışır • Pardus için",
               cx, cy + 42, 9.5, (1, 1, 1, 0.75), genislik=250)
+        try:
+            import bilge
+            if bilge.kurulu():
+                metin(cr, "Built with Bilge — bilge.gov.tr/license", cx, cy + 64, 8.5, (1, 1, 1, 0.6), genislik=250)
+        except Exception:
+            pass
         metin(cr, "Geri dönmek için dokunun", cx, cy + 92, 9, (1, 1, 1, 0.55))
 
     def _ciz_ayarlar(self, cr):
         cx, cy = self.cx, self.cy
         a = self.asistan.ayar
-        metin(cr, "Ayarlar", cx, cy - 134, 14, kalin=True)
+        metin(cr, "Ayarlar", cx, cy - 140, 14, kalin=True)
         satirlar = [
             ("otomatik_baslat", "Bilgisayar açılınca başla", a.get("otomatik_baslat")),
             ("sesli_cevap", "Sesli cevap ver", a.get("sesli_cevap")),
@@ -739,11 +745,12 @@ class YildizPencere(Gtk.Window):
             ("gelismis_anlama", "Gelişmiş anlama", a.get("gelismis_anlama", True)),
             ("kisayollar", "Kısayol tuşları", None),
             ("ogrenme", "Öğrenme ve komutlarım", None),
+            ("bilge", "Bilge yapay zekâsı" + ("  ✓" if a.get("bilge") else ""), None),
         ]
         self._ayar_alanlari = []
-        y = cy - 110
+        y = cy - 116
         for anahtar, yazi, deger in satirlar:
-            x0, g, h = cx - 128, 256, 29
+            x0, g, h = cx - 128, 256, 27
             cr.new_path()
             cr.arc(x0 + h / 2, y + h / 2, h / 2, math.pi / 2, 3 * math.pi / 2)
             cr.arc(x0 + g - h / 2, y + h / 2, h / 2, -math.pi / 2, math.pi / 2)
@@ -753,9 +760,9 @@ class YildizPencere(Gtk.Window):
             cr.set_source_rgba(1, 1, 1, 0.35)
             cr.set_line_width(1)
             cr.stroke()
-            metin(cr, yazi, x0 + 14 + 90, y + 5, 10, genislik=180, hiza=Pango.Alignment.LEFT)
+            metin(cr, yazi, x0 + 14 + 90, y + 4, 10, genislik=180, hiza=Pango.Alignment.LEFT)
             if deger is not None:                  # açık/kapalı anahtar
-                sx, sy = x0 + g - 42, y + 6
+                sx, sy = x0 + g - 42, y + 5
                 cr.new_path()
                 cr.arc(sx + 8, sy + 8, 8, math.pi / 2, 3 * math.pi / 2)
                 cr.arc(sx + 24, sy + 8, 8, -math.pi / 2, math.pi / 2)
@@ -766,11 +773,11 @@ class YildizPencere(Gtk.Window):
                 cr.set_source_rgba(1, 1, 1, 0.95)
                 cr.fill()
             else:
-                ok = anahtar in ("ses", "kisayollar", "ogrenme")
-                metin(cr, "›" if ok else "✎", x0 + g - 26, y + 3 if ok else y + 4, 13 if ok else 11, kalin=ok)
+                ok = anahtar in ("ses", "kisayollar", "ogrenme", "bilge")
+                metin(cr, "›" if ok else "✎", x0 + g - 26, y + 2 if ok else y + 3, 13 if ok else 11, kalin=ok)
             self._ayar_alanlari.append((anahtar, x0, y, g, h))
-            y += 33
-        metin(cr, "Geri dönmek için boş yere dokunun", cx, cy + 128, 9, (1, 1, 1, 0.55))
+            y += 30
+        metin(cr, "Geri dönmek için boş yere dokunun", cx, cy + 130, 9, (1, 1, 1, 0.55))
 
     def _ciz_tanisma(self, cr):
         cx, cy = self.cx, self.cy

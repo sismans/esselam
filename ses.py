@@ -19,6 +19,14 @@ import ayarlar
 ORNEK_HIZI = 16000
 
 
+def _gunluk(satir):
+    try:
+        import esselam
+        esselam.gunluk(satir)
+    except Exception:
+        pass
+
+
 def _json(yazi):
     """Vosk sonucunu okur. Türkçe sistem ayarında Vosk ondalıkları virgülle yazabilir
     ("conf" : 0,95); bu geçersiz JSON'u da düzeltir."""
@@ -308,7 +316,7 @@ class Anlayici:
     5 dakika kullanılmazsa bellekten atılır."""
     BOSTA_BOSALT = 300
     IPUCU = ("Esselam, YouTube'a gir, Google'a gir, Chrome, Instagram, WhatsApp, e-Devlet, Diyanet, "
-             "Millet Kütüphanesi, Abdülhamid, masaüstünü getir, öne getir, alarm kur, hatırlat, toplantı, "
+             "Millet Kütüphanesi, Bilge, Abdülhamid, masaüstünü getir, öne getir, alarm kur, hatırlat, toplantı, "
              "pencereleri değiştir, sekmeyi kapat, sayfayı yenile, şunu yaz, seçili yazıyı oku, alışveriş listesi, "
              "kıble, kronometre, ne demek, haberleri oku, film modu, dediğimde, sesimi tanı, yanlış anladın.")
 
@@ -405,6 +413,12 @@ class Dinleyici(threading.Thread):
         """Hafif modelin duyduğu (metin) + Whisper'ın duyduğu. Dönüş: (birincil, alternatif)."""
         if not self.gelismis:
             return metin, None
+        if not self.ham:
+            # Hafif model cümleyi bilinen bir komut olarak birebir duyduysa ("saat kaç", "youtube aç")
+            # Whisper'ı hiç bekletme: cevap anında gelsin. Whisper yalnızca serbest cümlelerde çalışır.
+            from komutlar import sadelestir
+            if sadelestir(metin) in _kalip_kumesi() and len(metin.split()) <= 6:
+                return metin, None
         if self._anlayici is None:
             self._anlayici = Anlayici() if Anlayici.kullanilabilir() else False
         if not self._anlayici:
@@ -414,6 +428,7 @@ class Dinleyici(threading.Thread):
             duyulan = whisper_temizle(self._anlayici.coz(ses_kaydi), uyandirma=(mod == "uyku"))
         except Exception as hata:
             print("Gelişmiş anlama hatası:", hata)
+            _gunluk(f"gelişmiş anlama hatası: {hata!r}")
             return metin, None
         if not duyulan:
             return metin, None
@@ -627,6 +642,7 @@ class Konusucu:
                 self._seslendir(metin)
             except Exception as hata:
                 print("Konuşma hatası:", hata)
+                _gunluk(f"konuşma hatası: {hata!r}")
             if self._kuyruk.empty():
                 self.konusuyor.clear()
             if bitince:
@@ -680,6 +696,7 @@ class Konusucu:
                             self._calar.wait()
                         except OSError as hata:
                             print("Ses çalınamadı:", hata)
+                            _gunluk(f"ses çalınamadı: {hata!r}")
                         self._calar = None
             return
         subprocess.run(["spd-say", "-l", "tr", "-w", metin], stderr=subprocess.DEVNULL)

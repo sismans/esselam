@@ -239,6 +239,14 @@ def hava_soyle(veri, gun_no, sehir, yagis_sor=False):
                  f"en düşük {_derece(g['temperature_2m_min'][gun_no])} derece.")
     if yagis is not None and (yagis >= 30 or yagis_sor):
         metin += f" Yağış ihtimali yüzde {yagis}." if yagis else " Yağış beklenmiyor."
+        kod = veri["daily"]["weather_code"][gun_no] if gun_no else veri["daily"]["weather_code"][0]
+        if yagis_sor and yagis:
+            tur = ("kar" if kod in (71, 73, 75, 77, 85, 86) else
+                   "karla karışık yağmur" if kod in (66, 67) else
+                   "gök gürültülü sağanak" if kod >= 95 else
+                   "yağmur" if kod in (51, 53, 55, 56, 57, 61, 63, 65, 80, 81, 82) else None)
+            if tur:
+                metin += f" Beklenen yağış {tur}."
     return metin
 
 

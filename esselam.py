@@ -68,6 +68,22 @@ def ad_cikar(metin):
     return " ".join(buyut(k) for k in m.split()[:3])
 
 
+GUNLUK = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "esselam" / "esselam.log"
+
+
+def gunluk(satir):
+    """Sorun çıkınca bakabilmek için küçük bir günlük (yalnızca bu bilgisayarda, ~200 KB'ı geçmez)."""
+    import datetime
+    try:
+        GUNLUK.parent.mkdir(parents=True, exist_ok=True)
+        if GUNLUK.exists() and GUNLUK.stat().st_size > 200_000:
+            GUNLUK.replace(GUNLUK.with_suffix(".log.1"))
+        with open(GUNLUK, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {satir}\n")
+    except OSError:
+        pass
+
+
 def calistir():
     import gi
     gi.require_version("Gtk", "3.0")
@@ -101,7 +117,7 @@ def calistir():
                 self.motorlari_baslat()
             else:
                 self.pencere.gorunum = "indirme"
-                self.pencere.durum_yaz("Ses modelleri internetten bir kez indiriliyor (yaklaşık 100 MB)…")
+                self.pencere.durum_yaz("Ses modelleri internetten bir kez indiriliyor (yaklaşık 290 MB)…")
                 threading.Thread(target=self._indir, daemon=True).start()
 
         # ---------------------------------------------- ilk kurulum
@@ -130,8 +146,10 @@ def calistir():
                 print("Namaz vakitleri kurulamadı:", hata)
 
         def motorlari_baslat(self):
+            gunluk(f"Esselam {ayarlar.SURUM} açıldı")
             self.pencere.gorunum = "ana"
             ayarlar.eski_sesleri_sil()
+            ayarlar.eski_whisper_sil()
             threading.Thread(target=self._alarmlari_yenile, daemon=True).start()
             self.konusucu = Konusucu(self.ayar["ses"])
             self.dinleyici = Dinleyici(
@@ -142,6 +160,8 @@ def calistir():
                 durum=lambda d: GLib.idle_add(self._durum, d))
             self.dinleyici.gelismis = self.ayar.get("gelismis_anlama", True)
             self.dinleyici.sus_dendi = lambda: GLib.idle_add(self.sustur)
+            komutlar.BILGE_BILDIR = lambda: GLib.idle_add(
+                lambda: (self.pencere.durum_yaz("Bilge'ye danışıyorum…"), False)[1])
             self.dinleyici.start()
             GLib.timeout_add_seconds(3, self._film_denetle)
             if self.dinleyici.gelismis and not ayarlar.whisper_yolu().exists():
@@ -212,6 +232,7 @@ def calistir():
             """Önceki sürümden gelenlerde gelişmiş anlama modeli yoksa arka planda bir kez indir."""
             try:
                 ayarlar.whisper_indir()
+                ayarlar.eski_whisper_sil()
             except Exception as hata:
                 print("Gelişmiş anlama modeli indirilemedi:", hata)
 
@@ -241,6 +262,7 @@ def calistir():
                 self.pencere.durum_yaz("Dinliyorum…", "")
 
         def _uyandi(self):
+            gunluk("uyandı (Esselam dendi, komut bekleniyor)")
             self.pencere.kir()
             self._cam_cal()
             soz = "Buyurun." if self._film_var else f"Aleykümselam{self._hitap()}, buyurun."
@@ -278,7 +300,10 @@ def calistir():
             threading.Thread(target=self._komut, args=(metin, alternatif), daemon=True).start()
 
         def _komut(self, metin, alternatif=None):
+            gunluk(f"duyulan: {metin!r}" + (f" | ikinci duyuluş: {alternatif!r}" if alternatif else ""))
             cevap = komutlar.anla_en_iyi([metin, alternatif], self.ayar)
+            gunluk(f"anlaşılan: {cevap.metin!r} | cevap: {cevap.soz!r}" +
+                   (" | iş: var" if cevap.eylem else "") + (" | soru soruyor" if cevap.onay else ""))
             ayarlar.kaydet(self.ayar)        # ad değişmiş olabilir
             GLib.idle_add(self._cevapla, cevap)
 
@@ -286,12 +311,8 @@ def calistir():
             if getattr(cevap, "alistirma", False):
                 self.alistirma_baslat()
                 return False
-            if self._film_var and self.ayar.get("film_akilli", True) and not cevap.onay and \
-                    (cevap.soz or "").startswith(("Bunu henüz anlayamadım", "Sizi duyamadım")):
-                # film çalarken yanlış uyanmış olabiliriz: filmi bölmeden sessizce geri çekil
-                self.pencere.durum_yaz(yazi="Anlayamadım (film sürüyor, sessiz kaldım)", cevap=True)
-                self.uyut()
-                return False
+            if self._film_var and not cevap.onay and not komutlar.anlasildi(cevap):
+                cevap.soz = "Anlayamadım, bir daha söyler misiniz?"     # film sürerken kısa tut
             if cevap.eylem:
                 try:
                     sonuc = cevap.eylem()
@@ -299,6 +320,7 @@ def calistir():
                         cevap.soz = sonuc          # ör. seçili yazıyı okuma: söylenecek şey işin sonucudur
                 except Exception as hata:
                     print("Eylem hatası:", hata)
+                    gunluk(f"eylem hatası: {hata!r}")
             self._hatirla(cevap)
             if cevap.onay:
                 self.bekleyen_onay = cevap.onay
@@ -327,6 +349,9 @@ def calistir():
                 son["bilmece"] = bilmece or None
             if cevap.soz:
                 son["soz"] = cevap.soz
+            import time as _t
+            beklenen = getattr(cevap, "beklenen", None)
+            son["beklenen"] = (beklenen, _t.time()) if beklenen else None
             if cevap.metin:
                 son["son_ogrenilen"] = getattr(cevap, "ogrenilen", None)
             m = komutlar.sadelestir(cevap.metin or "")
@@ -937,6 +962,161 @@ def calistir():
             if cevap == 2:
                 self.alistirma_baslat()
 
+        def bilge_penceresi(self):
+            """Bilge (TÜBİTAK yapay zekâsı): bilmeyen birinin de kurabileceği adım adım pencere."""
+            import bilge
+            from gi.repository import Gio
+            d = Gtk.Dialog(title="Bilge — TÜBİTAK'ın Türkçe yapay zekâsı", transient_for=self.pencere, modal=True)
+            d.add_button("Kapat", Gtk.ResponseType.CLOSE)
+            d.set_default_size(600, 0)
+            kutu = d.get_content_area()
+            kutu.set_spacing(10)
+            kutu.set_border_width(16)
+
+            def yazi(metin, kalin=False, kucuk=False):
+                etiket = Gtk.Label(xalign=0, wrap=True, max_width_chars=78)
+                from gi.repository import GLib as _G
+                m = _G.markup_escape_text(metin)
+                etiket.set_markup(f"<b>{m}</b>" if kalin else f"<small>{m}</small>" if kucuk else m)
+                return etiket
+
+            def ac(adres):
+                try:
+                    Gio.AppInfo.launch_default_for_uri(adres, None)
+                except Exception:
+                    komutlar.tarayici_ac(adres, self.ayar)
+
+            kutu.add(yazi("Bilge, TÜBİTAK BİLGEM'in Türkçe yapay zekâsıdır. Esselam'ın, kendi bilmediği söyleyişleri "
+                          "anlamca en yakın komuta bağlamasını sağlar; emin olmadığında “şunu mu demek istediniz?” "
+                          "diye sorar. Bilge konuşmaz, yalnızca anlamaya yardım eder."))
+            kutu.add(yazi("Bilgisayar açılınca başlamaz; Esselam açılırken de yüklenmez. Yalnızca Esselam zorlandığında "
+                          "devreye girer, 10 dakika kullanılmazsa kapanıp belleği boşaltır.", kucuk=True))
+
+            if bilge.kurulu():
+                anahtar = Gtk.Switch(active=bool(self.ayar.get("bilge")), halign=Gtk.Align.START)
+                satir = Gtk.Box(spacing=10)
+                satir.add(anahtar)
+                satir.add(yazi("Bilge ile anla (zorlandığımda Bilge'ye sorayım)"))
+                kutu.add(satir)
+
+                def degisti(sw, _p):
+                    self.ayar["bilge"] = sw.get_active()
+                    ayarlar.kaydet(self.ayar)
+                    if sw.get_active():
+                        bilge.arka_planda_hazirla(komutlar.bilge_kalip_listesi())
+                    else:
+                        bilge.GOMUCU.kapat()
+                    self.pencere.queue_draw()
+                anahtar.connect("notify::active", degisti)
+                kaldir = Gtk.Button(label="Bilge'yi bu bilgisayardan kaldır (yaklaşık 4 GB yer açar)", halign=Gtk.Align.START)
+
+                def kaldir_tik(_b):
+                    sor = Gtk.MessageDialog(transient_for=d, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                            buttons=Gtk.ButtonsType.YES_NO, text="Bilge kaldırılsın mı?")
+                    sor.format_secondary_text("İndirilen model ve yazılımlar silinir. İsterseniz sonra yeniden kurabilirsiniz.")
+                    if sor.run() == Gtk.ResponseType.YES:
+                        bilge.kaldir()
+                        self.ayar["bilge"] = False
+                        ayarlar.kaydet(self.ayar)
+                        d.response(Gtk.ResponseType.CLOSE)
+                    sor.destroy()
+                kaldir.connect("clicked", kaldir_tik)
+                kutu.add(kaldir)
+            else:
+                gb = bilge.bellek_gb()
+                if 0 < gb < 7.5:
+                    kutu.add(yazi(f"Uyarı: Bu bilgisayarda {gb:.0f} GB bellek var. Bilge çalışırken yaklaşık 3 GB "
+                                  "bellek kullanır; bilgisayar yavaşlayabilir.", kalin=True))
+                kutu.add(yazi("Bilge ücretsizdir, ama TÜBİTAK indirmeden önce lisansı kabul etmenizi istiyor. "
+                              "Bunun için bir kerelik ücretsiz bir Hugging Face hesabı gerekiyor. Dört adım:"))
+                izgara = Gtk.Grid(row_spacing=8, column_spacing=12)
+                adimlar = [
+                    ("1. Ücretsiz hesap açın (hesabınız varsa giriş yapın).", "Hesap aç", bilge.HESAP_SAYFASI),
+                    ("2. Bilge sayfasında formu doldurup lisansı kabul edin.", "Bilge sayfasını aç", bilge.SAYFA),
+                    ("3. Bir anahtar oluşturun: ad olarak “esselam” yazıp oluşturun, çıkan anahtarı kopyalayın.",
+                     "Anahtar al", bilge.ANAHTAR_SAYFASI),
+                ]
+                for i, (metin, dugme_adi, adres) in enumerate(adimlar):
+                    izgara.attach(yazi(metin), 0, i, 1, 1)
+                    dugme = Gtk.Button(label=dugme_adi)
+                    dugme.connect("clicked", lambda _b, a=adres: ac(a))
+                    izgara.attach(dugme, 1, i, 1, 1)
+                kutu.add(izgara)
+                kutu.add(yazi("4. Anahtarı buraya yapıştırıp “Kur”a basın. Yaklaşık 3 GB iner; internet hızına göre "
+                              "birkaç dakika ile yarım saat sürebilir."))
+                satir = Gtk.Box(spacing=8)
+                giris = Gtk.Entry(visibility=False, placeholder_text="hf_… ile başlayan anahtar", hexpand=True)
+                giris.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, "view-reveal-symbolic")
+                giris.connect("icon-press", lambda g, *_: g.set_visibility(not g.get_visibility()))
+                kur = Gtk.Button(label="Kur")
+                satir.add(giris)
+                satir.add(kur)
+                kutu.add(satir)
+                cubuk = Gtk.ProgressBar(show_text=True, no_show_all=True)
+                kutu.add(cubuk)
+                durum = yazi("")
+                kutu.add(durum)
+                kutu.add(yazi("Anahtar yalnızca indirirken kullanılır, hiçbir yere kaydedilmez.", kucuk=True))
+                acik = {"pencere": True}
+                d.connect("destroy", lambda *_: acik.update(pencere=False))
+
+                def kur_tik(_b):
+                    anahtar = giris.get_text().strip()
+                    if not anahtar.startswith("hf_"):
+                        durum.set_markup("<b>Anahtar “hf_” ile başlamalı. 3. adımdaki sayfadan kopyalayıp yapıştırın.</b>")
+                        return
+                    kur.set_sensitive(False)
+                    giris.set_sensitive(False)
+                    cubuk.show()
+
+                    def ilerleme(oran, metin):
+                        def guncelle():
+                            if acik["pencere"]:
+                                cubuk.set_fraction(oran)
+                                cubuk.set_text(f"%{int(oran * 100)}")
+                                durum.set_text(metin)
+                            return False
+                        GLib.idle_add(guncelle)
+
+                    def isle():
+                        try:
+                            bilge.kur(anahtar, ilerleme)
+                            hata = None
+                        except bilge.KurulumHatasi as h:
+                            hata = str(h)
+                        except Exception as h:
+                            hata = f"Beklenmeyen bir sorun: {h}"
+
+                        def bitti():
+                            if hata:
+                                gunluk(f"Bilge kurulamadı: {hata}")
+                                if acik["pencere"]:
+                                    durum.set_markup(f"<b>{GLib.markup_escape_text(hata)}</b>")
+                                    kur.set_sensitive(True)
+                                    giris.set_sensitive(True)
+                                return False
+                            gunluk("Bilge kuruldu")
+                            self.ayar["bilge"] = True
+                            ayarlar.kaydet(self.ayar)
+                            bilge.arka_planda_hazirla(komutlar.bilge_kalip_listesi())
+                            if acik["pencere"]:
+                                durum.set_markup("<b>Bilge hazır. Esselam artık zorlandığında Bilge'ye soracak. "
+                                                 "İlk birkaç dakika komutlarını Bilge'ye tanıtıyor.</b>")
+                            self.konus("Bilge hazır. Artık sizi daha iyi anlayacağım.")
+                            self.pencere.queue_draw()
+                            return False
+                        GLib.idle_add(bitti)
+                    threading.Thread(target=isle, daemon=True).start()
+                kur.connect("clicked", kur_tik)
+                giris.connect("activate", kur_tik)
+
+            bag = Gtk.LinkButton(uri=bilge.LISANS, label="Built with Bilge — bilge.gov.tr/license", halign=Gtk.Align.START)
+            kutu.add(bag)
+            d.show_all()
+            d.run()
+            d.destroy()
+            self.pencere.queue_draw()
+
         @staticmethod
         def _otomatik_simge(adres):
             """Uygulamanın kendi simgesi; site için daha önce indirilmiş simge, yoksa baş harf."""
@@ -971,6 +1151,9 @@ def calistir():
                 return
             if anahtar == "ogrenme":
                 self.ogrenme_duzenle()
+                return
+            if anahtar == "bilge":
+                self.bilge_penceresi()
                 return
             if anahtar == "ad":
                 ad = self._ad_sor("Size nasıl hitap edeyim?")
@@ -1031,6 +1214,11 @@ def calistir():
         def kapat(self):
             if self.dinleyici:
                 self.dinleyici.durdur()
+            try:
+                import bilge
+                bilge.GOMUCU.kapat()
+            except Exception:
+                pass
             with self._kis_kilit:
                 eski, self._kisik = self._kisik, None
             if eski:

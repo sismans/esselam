@@ -26,7 +26,7 @@ Ya da [Sürümler (Releases)](https://github.com/sismans/esselam/releases/latest
 dosyasını indirip çift tıklayın / terminalde `bash esselam-kurulum.sh` yazın.
 
 - Kurulum masaüstüne ve uygulamalar menüsüne Esselam kısayolu koyar.
-- Kurulumda kütüphaneler, ilk açılışta ses tanıma modelleri ve konuşma sesi (toplam yaklaşık 230 MB) internetten **bir kez** indirilir. Sonrasında internet gerekmez (hava, döviz, Vikipedi gibi bilgiler hariç).
+- Kurulumda kütüphaneler, ilk açılışta ses tanıma modelleri ve konuşma sesi (toplam yaklaşık 360 MB) internetten **bir kez** indirilir. Sonrasında internet gerekmez (hava, döviz, Vikipedi gibi bilgiler hariç).
 - Pencereleri yönetebilmesi için küçük bir GNOME eklentisi kurulur: **kurulumdan sonra bir kez oturumu kapatıp açın.**
 - Kaldırmak için: `bash esselam-kurulum.sh --kaldir`
 - Kaynak koddan kurmak için bu depoyu indirip `bash kur.sh`; tek dosyalık paketi üretmek için `bash paketle.sh` (çıktı: `dist/`).
@@ -141,6 +141,23 @@ kurar. **Kurulumdan ya da güncellemeden sonra bir kez oturumu kapatıp açın.*
 | "…bilmece sor", "…akşama ne pişirsem?" | Bilmece (cevabını sonra sorabilirsiniz), yemek önerisi | gerekmez |
 | "…çöp kutusunu aç", "…ekranı kilitle", "…oturumu kapat" (önce sorar), "…bilgisayarı uyut" | | gerekmez |
 
+### Bilge ile daha iyi anlama (isteğe bağlı)
+[Bilge](https://bilge.gov.tr), TÜBİTAK BİLGEM'in Türkçe yapay zekâsıdır. Kurarsanız Esselam, kendi bilmediği
+söyleyişleri anlamca en yakın komuta bağlar: "biraz sessizlik istiyorum" dediğinizde "sesi kapat mı demek
+istediniz?" diye sorar; "evet" derseniz yapar ve öğrenir. Bilge konuşmaz, yalnızca anlamaya yardım eder.
+Bilgisayar açılınca başlamaz, Esselam açılırken yüklenmez; yalnızca Esselam zorlandığında devreye girer.
+
+**Nasıl kurulur (bilmeyen biri için):** Esselam'da **Ayarlar → Bilge yapay zekâsı**'na dokunun ve penceredeki
+dört adımı izleyin:
+1. **Hesap aç** düğmesine basın; açılan sayfada e-postanızla ücretsiz hesap açın (varsa giriş yapın).
+2. **Bilge sayfasını aç** düğmesine basın; sayfadaki formu doldurup lisansı kabul edin.
+3. **Anahtar al** düğmesine basın; ad olarak "esselam" yazıp anahtarı oluşturun ve kopyalayın.
+4. Anahtarı Esselam'daki kutuya yapıştırıp **Kur**'a basın. Yaklaşık 3 GB iner; bitince "Bilge hazır" der.
+
+Anahtar yalnızca indirirken kullanılır, saklanmaz. Bilge çalışırken yaklaşık 3 GB bellek kullanır (8 GB ve
+üstü bellek önerilir). Aynı pencereden kapatılır ya da kaldırılır.
+Built with Bilge — https://bilge.gov.tr/license
+
 ### Tekrarlayan hatırlatmalar, zamanlı komutlar, namaz vakti bildirimi
 Esselam kapalıyken de, bilgisayar yeniden başlasa da çalışır (kullanıcının kendi zamanlayıcılarıyla; yönetici
 şifresi gerekmez).
@@ -158,6 +175,11 @@ Esselam kapalıyken de, bilgisayar yeniden başlasa da çalışır (kullanıcın
 
 Müzik klasörünüze adında "ezan" geçen bir ses dosyası koyarsanız vakit girince onu çalar. Hepsi
 Ayarlar → Öğrenme ve komutlarım → Zamanlanmış sekmesinden de görülür, silinir, ayarlanır.
+
+### Sohbet eder
+"Esselam, nasılsın, ne yapıyorsun?" derseniz hâlinizi sorar; "iyiyim" ya da "biraz hastayım" derseniz ona göre
+cevap verir. "Canım sıkıldı", "orada mısın?", "seni kim yaptı?", "iyi geceler", "hayırlı cumalar", "Allah razı
+olsun", "aferin"… gibi gündelik sözlere de cevap verir.
 
 ### Sizi öğrenir, sohbeti hatırlar
 - **Düzeltmelerden öğrenir:** yarım yamalak duyduğu bir cümleyi bildiği komutlara benzetir; çok benziyorsa
@@ -204,12 +226,12 @@ simgesi yalnız ayar kaydedilirken o siteden bir kez indirilir) ya da kendi resi
 - Kimse konuşmazken Esselam sesi yazıya çevirmez, yalnızca ses seviyesine bakar; işlemciyi neredeyse hiç kullanmaz.
 - Konuşma duyunca çalışır, cümle bitince yine durur.
 - Konuşma sesi 5 dakika kullanılmazsa bellekten atılır, gerektiğinde yeniden yüklenir.
-- Kurulum yaklaşık 76 MB kütüphane, 37 MB ses tanıma modeli, 57 MB Whisper modeli ve 63 MB konuşma sesinden oluşur.
+- Kurulum yaklaşık 76 MB kütüphane, 37 MB ses tanıma modeli, 190 MB Whisper modeli ve 63 MB konuşma sesinden oluşur.
 
 ## Gelişmiş anlama
 Esselam iki aşamada dinler:
 1. Küçük ses modeli (Vosk) sürekli ama yalnızca biri konuşurken çalışır ve "Esselam" sözünü bekler.
-2. "Esselam" denince cümle bir de Whisper (whisper.cpp, base, ~57 MB) ile çözülür (~1 saniye).
+2. "Esselam" denince cümle bir de Whisper (whisper.cpp, small, ~190 MB) ile çözülür (birkaç saniye; bilinen komut birebir duyulduysa hiç beklemez).
    Whisper'ın duyduğu kelimeler gerçek Türkçe kelimelerse ona, değilse küçük modelin duyduğuna güvenilir;
    biri anlaşılamazsa diğeri denenir. Bilinen kısa komutlarda ("masaüstünü getir") küçük model önceliklidir.
 

@@ -179,7 +179,8 @@ def degerlendir(duyulanlar, hedef):
     for d in duyulanlar:
         cevap = komutlar.anla_en_iyi([d], ayar)
         anlasilan = _sade(cevap.metin or "")
-        soru = bool(cevap.onay) and (cevap.soz or "").endswith("mi dediniz? Evet ya da hayır deyin.")
+        soru = bool(cevap.onay) and " mi de" in (cevap.soz or "") and \
+            (cevap.soz or "").endswith("Evet ya da hayır deyin.")
         if not soru and (anlasilan == h or (komutlar.anlasildi(cevap) and _is_imzasi(cevap) == beklenen)):
             return "dogru", [], None
         if not komutlar.anlasildi(cevap) or soru:

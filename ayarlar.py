@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 UYGULAMA_ADI = "Esselam"
-SURUM = "0.10.1"
+SURUM = "0.11.0"
 HAKKINDA = "Süleyman Şişman tarafından insanlık yararına Pardus için hazırlanmıştır."
 
 _veri = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
@@ -24,9 +24,12 @@ UYGULAMA_KLASORU = Path(__file__).resolve().parent
 VOSK_ADI = "vosk-model-small-tr-0.3"
 VOSK_URL = f"https://alphacephei.com/vosk/models/{VOSK_ADI}.zip"
 
-# Gelişmiş anlama: "Esselam" dendikten sonraki cümleyi Whisper (whisper.cpp, base, ~57 MB) ile de çözer.
-# Bekleme sırasında çalışmaz; yalnızca komut cümlesinde ~1 saniye işlemci kullanır.
-WHISPER_ADI = "ggml-base-q5_1.bin"
+# Gelişmiş anlama: "Esselam" dendikten sonraki cümleyi Whisper (whisper.cpp, small, ~190 MB) ile de çözer.
+# Bekleme sırasında çalışmaz; bilinen bir komut birebir duyulduysa hiç çalışmaz. Serbest cümlede birkaç saniye.
+# Ölçüm (40 gürültülü Türkçe cümle, Core Ultra 5): base %43 hata 1 sn · small %33 hata 3,6 sn ·
+# large-v3-turbo %19 hata ama 16 sn (işlemcide kullanılamaz). En iyi denge: small.
+WHISPER_ADI = "ggml-small-q5_1.bin"
+ESKI_WHISPERLAR = ("ggml-base-q5_1.bin", "ggml-large-v3-turbo-q5_0.bin")
 WHISPER_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + WHISPER_ADI
 
 # Konuşma sesleri: iki erkek sesi (her biri ~63 MB; yalnızca seçilen ses indirilir).
@@ -76,6 +79,7 @@ VARSAYILAN = {
     "kisayollar": VARSAYILAN_KISAYOLLAR,
     "gelismis_anlama": True,  # Whisper ile ikinci dinleme
     "film_akilli": True,      # film/video çalarken: dinlerken sesini kıs, seçici uyan, filmi bölme
+    "bilge": False,           # Bilge (TÜBİTAK) ile anlama: kurulu olsa da kullanıcı açmadıkça kullanılmaz
 }
 
 
@@ -193,6 +197,13 @@ def modelleri_indir(ses_kodu, ilerleme=lambda oran: None):
 
 def model_sil():
     shutil.rmtree(MODELLER, ignore_errors=True)
+
+
+def eski_whisper_sil():
+    """Yeni model indikten sonra eski Whisper modellerini siler (yer kaplamasın)."""
+    if whisper_yolu().exists():
+        for ad in ESKI_WHISPERLAR:
+            (MODELLER / ad).unlink(missing_ok=True)
 
 
 def eski_sesleri_sil():

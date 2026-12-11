@@ -36,6 +36,10 @@ DUZELTME = {            # küçük Türkçe ses modelinin sık yaptığı yanlı
 
 def sadelestir(metin):
     metin = kucult(metin).replace("i̇", "i")
+    # cümle başındaki uyandırma sözü ("Esselam, ben de iyiyim"): ardından söz varsa at
+    metin = re.sub(r"^\W*(?:e[sş]+\s?-?\s?sel[aâ]m\w*|[iı]s+\s?sel[aâ]m\w*|eselam\w*)[\s,.!]+(?=\w)", "", metin)
+    # cümle ortasında yeniden "Esselam" denmiş: "oyunlar aç, esselam, oyunlar aç"
+    metin = re.sub(r"[\s,.!]+(?:e[sş]+\s?sel[aâ]m|[iı]s+\s?sel[aâ]m|eselam)\b[\s,.!]*", " ", metin).strip()
     metin = re.sub(r"[’'`´]", "", metin)
     metin = re.sub(r"[^\wçğıöşü ]+", " ", metin)
     metin = re.sub(r"\s+", " ", metin).strip()
@@ -48,6 +52,8 @@ def sadelestir(metin):
     metin = re.sub(r"\bkapa$", "kapat", metin)
     # "saat 3 te" -> "saat 3te": sayıdan kopan eki geri yapıştır
     metin = re.sub(r"\b(\d+) (te|ta|de|da|e|a|ye|ya|ten|tan|den|dan|e kadar|a kadar)\b", r"\1\2", metin)
+    # aynı cümle iki kez söylenmiş: "oyunlar aç oyunlar aç" -> "oyunlar aç"
+    metin = re.sub(r"^(\w+(?: \w+){0,4}) \1$", r"\1", metin)
     # kekeleme / yankı: "internet ti internet penceresi" -> "internet penceresi"
     metin = re.sub(r"\b(\w{4,})(?: \w{1,3})? \1\b", r"\1", metin)
     # "youtube ya gir" -> "youtubeya gir": marka adından kopan eki geri yapıştır
@@ -671,7 +677,7 @@ class Cevap:
 
 # Son konuşma (yalnızca esselam.py yazar; anla() sadece okur): "bir daha", "ne dedin", bilmecenin cevabı
 ESZAMANLI = False     # True: rutin/çoklu komut adımları iş parçacığı açmadan sırayla yapılır (zamanlı komutlar)
-SON = {"komut": None, "soz": None, "bilmece": None, "ogretim": None, "son_ogrenilen": None}
+SON = {"komut": None, "soz": None, "bilmece": None, "ogretim": None, "son_ogrenilen": None, "beklenen": None}
 
 
 def konu_cikar(kelimeler, haric=()):
@@ -1804,7 +1810,7 @@ def tekrar_anla(m, k, ayar, hitap):
             deneme = anla(komut, ayar) if komut else None
         finally:
             _DENETLENIYOR = False
-        if not komut or not deneme or not anlasildi(deneme) or deneme.onay and "mi dediniz" in deneme.soz:
+        if not komut or not deneme or not anlasildi(deneme) or deneme.onay and " mi de" in deneme.soz:
             ad = re.sub(r"\s+(çalıştır|başlat|uygula|yap)\w*$", "", is_metni).strip()
             ad = re.sub(r"(nu|nü|yu|yü|ı|i|u|ü)$", "", ad) if ad.endswith(("modunu", "modu")) else ad
             if ad:
@@ -1868,6 +1874,56 @@ def namaz_bildirim_anla(m, k, ayar):
     if zamanli.ezan_dosyasi() is None:
         soz += " Müzik klasörünüze adında ezan geçen bir ses dosyası koyarsanız vakit girince onu çalarım."
     return Cevap(soz, lambda: zamanli.namaz_ac(ayar, vakitler=vakitler, dakika=dakika, vakit_girince=vakit_girince))
+
+
+
+# ---------------------------------------------------------------- "dediğimi tekrarla"
+def tekrarla_anla(metin, m):
+    """'Dediğimi tekrarla: …', '… diye tekrarla', 'benden sonra tekrarla …', 'şunu söyle: …', '… de'."""
+    ham = re.sub(r"^\W*(?:e[sş]+\s?sel[aâ]m\w*)[\s,.!]*", "", metin.strip(), flags=re.I)
+    r = (re.match(r"^(?:dediğimi|söylediğimi|benden sonra|şunu)\s+(?:tekrarla\w*|tekrar et|söyle)[\s:,.-]+(.+)$",
+                  ham, re.I) or
+         re.match(r"^(.+?)[\s,]+(?:diye|deyip)\s+(?:tekrarla\w*|söyle\w*|tekrar et)\W*$", ham, re.I) or
+         re.match(r"^(?:tekrarla\w*|tekrar et)[\s:,.-]+(.+)$", ham, re.I))
+    if not r and re.search(r"\b(tekrarla\w*|diye söyle)\b", m) is None:
+        return None
+    if not r:
+        r = re.match(r"^(.+?)[\s,]+(?:tekrarla\w*)\b.*$", ham, re.I)
+    if not r:
+        return None
+    soz = re.sub(r"\s+", " ", r.group(1)).strip(" ,.:;-")
+    soz = re.sub(r"[\s,]+(?:de|diye)$", "", soz, flags=re.I)
+    if not soz or len(soz) > 300:
+        return None
+    c = Cevap(soz[0].upper() + soz[1:])
+    c.metin = "dediğimi tekrarla"
+    return c
+
+
+# ---------------------------------------------------------------- gündelik sohbet (sohbet.py)
+EGLENCE_SECIM = {"fıkra": "fıkra anlat", "fıkra olsun": "fıkra anlat", "bilmece": "bilmece sor",
+                 "bilmece olsun": "bilmece sor", "bilmece sor": "bilmece sor", "müzik": "müziklerimi çal",
+                 "müzik olsun": "müziklerimi çal", "şarkı": "müziklerimi çal", "radyo": "radyo aç",
+                 "radyo olsun": "radyo aç", "haberler": "haberleri oku", "haber": "haberleri oku",
+                 "evet": "fıkra anlat", "olur": "fıkra anlat", "anlat": "fıkra anlat", "sor": "bilmece sor"}
+
+
+def sohbet_anla(m, k, ayar):
+    import sohbet
+    beklenen = SON.get("beklenen")
+    konu = beklenen[0] if beklenen and time.time() - beklenen[1] < 90 else None
+    if konu == "eglence":
+        if m in EGLENCE_SECIM:
+            return anla(EGLENCE_SECIM[m], ayar)
+        if m in ("hayır", "istemem", "istemiyorum", "yok", "gerek yok", "boş ver"):
+            return Cevap("Peki, ben buradayım. Esselam demeniz yeter.")
+    sonuc = sohbet.anla(m, konu, ayar.get("ad", ""))
+    if not sonuc:
+        return None
+    soz, yeni = sonuc
+    c = Cevap(soz, devam_dinle=bool(yeni))
+    c.beklenen = yeni
+    return c
 
 
 def _eklenti_gerek():
@@ -1937,7 +1993,8 @@ def yetenek_anla(m, k, ayar, hitap):
     # --- hava durumu
     if not ac and not icinde(k, ARAMA, 0.9) and (("hava" in k and any(x in m for x in ("nasıl", "durum", "derece", "soğuk", "sıcak",
                                                           "yağ", "ne olacak")))
-                   or any(x in m for x in ("yağmur yağacak", "kar yağacak", "kaç derece", "şemsiye"))):
+                   or any(x in m for x in ("yağmur yağacak", "kar yağacak", "kaç derece", "şemsiye", "kar mı",
+                                           "yağmur mu", "yağış", "yağacak mı", "kar yağar", "yağmur yağar"))):
         yer = y.konum(ayar)
         if not yer:
             return _konum_iste(hitap)
@@ -2131,7 +2188,20 @@ def yetenek_anla(m, k, ayar, hitap):
             return onemli and tutan / len(onemli) >= 0.6
         if bulunan and bulunan[1] and ilgili(*bulunan):
             return Cevap(bulunan[1])
-        return Cevap(f"{konu} hakkında bir bilgi bulamadım.")
+        tekil = re.sub(r"(lar|ler)(ı|i|ın|in|a|e)?\b", "", konu).strip()    # "termal diyotlar" -> "termal diyot"
+        if tekil and tekil != konu:
+            try:
+                bulunan = y.vikipedi(tekil)
+            except OSError:
+                bulunan = None
+            if bulunan and bulunan[1]:
+                konu_eski, konu = konu, tekil
+                if ilgili(*bulunan):
+                    return Cevap(bulunan[1])
+                konu = konu_eski
+        adres = "https://www.google.com/search?q=" + urllib.parse.quote(konu)
+        return Cevap(f"Vikipedi'de {konu} hakkında bir şey bulamadım{hitap}. İnternette aratayım mı? Evet ya da hayır "
+                     "deyin.", onay=lambda: (tarayici_ac(adres, ayar), Cevap(f"{konu} için arama sonuçlarını açtım."))[1])
     return None
 
 
@@ -2156,7 +2226,11 @@ def anla(metin, ayar):
     ara = icinde(k, ARAMA, 0.9)
     izle = icinde(k, IZLE, 0.9)
 
-    cevap = ogretim_anla(m, k, ayar) or baglam_anla(m, k, ayar) or ogrenme_anla(m, k, ayar) or \
+    cevap = tekrarla_anla(metin, m)
+    if cevap:
+        return cevap
+    cevap = ogretim_anla(m, k, ayar) or baglam_anla(m, k, ayar) or sohbet_anla(m, k, ayar) or \
+        ogrenme_anla(m, k, ayar) or \
         rutin_anla(m, k, ayar) or liste_anla(m, k) or dikte_anla(metin, m)
     if cevap:
         return cevap
@@ -2336,17 +2410,15 @@ def anla(metin, ayar):
     if "tarih" in m or "günlerden" in m or "bugün ayın" in m or "hangi gün" in m:
         b = datetime.date.today()
         return Cevap(f"Bugün {b.day} {AYLAR[b.month - 1]} {b.year}, {GUNLER[b.weekday()]}.")
+    if any(x in m for x in ("başka neler yapabilirsin", "başka ne yapabilirsin", "daha neler yapabilirsin",
+                            "başka neler var")):
+        return Cevap("Pencereleri ve sekmeleri yönetirim, söylediğinizi yazar, seçtiğiniz yazıyı okurum. Alışveriş "
+                     "listesi tutar, kelime anlamı, kıble ve gün hesabı söylerim. Her gün ilacınızı, namaz vakitlerini "
+                     "hatırlatırım. Bana kendi komutlarınızı öğretebilirsiniz. Ayrıntılar Ayarlar ve Hakkında'da.")
     if "neler yapabilirsin" in m or "ne yapabilirsin" in m or "yardım" in m:
-        return Cevap("Uygulama ve site açarım, YouTube'da kaldığınız videoyu bulurum. Toplantılarınızı "
-                     "takvime yazar, alarm ve hatırlatma kurarım. Hava durumunu, namaz vakitlerini, döviz "
-                     "kurunu ve altın fiyatını söylerim, hesap yaparım, Vikipedi'den bilgi okurum, not alırım. Müziği durdurur, "
-                     "sesi, parlaklığı, Wi-Fi'ı ayarlarım. Pencereleri ve internet sekmelerini değiştirir, kapatırım; "
-                     "oyunları açıp kapatırım. Söylediğinizi yazarım, seçtiğiniz yazıyı okurum. Alışveriş listesi tutarım, "
-                     "kelime anlamı, haber, kıble, birim ve gün hesabı söylerim. Zar atar, fıkra anlatır, bilmece "
-                     "sorarım. Her gün saat dokuzda ilacınızı hatırlatırım, namaz vakitlerinden önce haber veririm. "
-                     "Bana kendi komutlarınızı öğretebilirsiniz; mesela: film modu dediğimde sesi yüzde otuz "
-                     "yap. Sesimi tanı derseniz söyleyişinize alışırım. Konuşurken susmamı isterseniz sus artık deyin "
-                     "ya da cama dokunun.")
+        return Cevap("Uygulama ve site açarım; hava, namaz vakti, döviz ve haberleri söylerim; hatırlatma kurarım, "
+                     "sohbet ederim. Mesela: Esselam, öğle ezanı ne zaman? Devamı için: başka neler yapabilirsin, deyin.",
+                     devam_dinle=True)
 
     # --- yalnızca bir uygulama adı ya da "Minecraft oynayalım / oyun oynamak istiyorum"
     kalan = [w for w in k if w not in DOLGU and not w.startswith(("oyna", "istiyo", "açalım", "lazım"))]
@@ -2365,13 +2437,25 @@ def anla(metin, ayar):
         return Cevap(cevap)
     if SON["bilmece"] and time.time() - SON["bilmece"][1] < 300 and len(k) <= 3:
         return Cevap("Bilemediniz. Bir daha tahmin edin ya da: cevabı ne, deyin.", devam_dinle=True)
-    return Cevap("Bunu henüz anlayamadım. Başka türlü söyler misiniz?", devam_dinle=True)
+    import sohbet
+    if len(k) >= 2 and re.search(r"\b(m[ıiuü]s[ıiuü]n|m[ıiuü]|ne|neler|nedir|kaç\w*|kim\w*|nasıl|nerede|hangi\w*|"
+                                 r"niye|neden|söyle\w*|anlat\w*|bilgi|puan durumu|maç\w*|skor\w*|lig\w*|"
+                                 r"sonuç\w*|fiyatı|tarifi|kaç oldu)\b", m):
+        konu = re.sub(r"\b(bana|söyler misin|söyle|anlatır mısın|anlat|bilgi verir misin|esselam|lütfen)\b", " ", m)
+        konu = re.sub(r"\s+", " ", konu).strip()
+        adres = "https://www.google.com/search?q=" + urllib.parse.quote(konu)
+        c = Cevap(f"Bunu kendim bilmiyorum{hitap}. İnternette aratayım mı? Evet ya da hayır deyin.",
+                  onay=lambda: (tarayici_ac(adres, ayar), Cevap(f"{konu} için arama sonuçlarını açtım."))[1])
+        c.arama = True                   # son çare: önce benzer komut ve Bilge denensin
+        return c
+    return Cevap(random.choice(sohbet.ANLAMADIM), devam_dinle=True)
 
 
 def anlasildi(cevap):
     """Cevap gerçekten bir şey anlamış mı (yoksa 'anlayamadım / bulamadım' mı)?"""
     soz = cevap.soz or ""
-    if soz.startswith(("Bunu henüz anlayamadım", "Sizi duyamadım")) or "adında bir uygulama bulamadım" in soz \
+    if soz.startswith(("Bunu henüz anlayamadım", "Bunu henüz bilmiyorum", "Anlayamadım, kusura", "Sizi duyamadım")) \
+            or "adında bir uygulama bulamadım" in soz \
             or "penceresi bulamadım" in soz or "hakkında bir bilgi bulamadım" in soz:
         return False
     return True
@@ -2439,10 +2523,14 @@ def anla_en_iyi(adaylar, ayar):
     ilk = None
     for aday in adaylar:
         cevap = anla_coklu(aday, ayar)
-        if anlasildi(cevap):
+        if anlasildi(cevap) and not getattr(cevap, "arama", False):
             cevap.metin = cevap.metin or aday
             return cevap
-        ilk = ilk or cevap
+        if getattr(cevap, "arama", False):
+            cevap.metin = cevap.metin or aday
+            ilk = cevap                      # internette aratma önerisi en son çare
+        else:
+            ilk = ilk or cevap
     reddedilen = ogrenme.reddedilenler()
     for aday in adaylar:
         kalip, oran = yakin_komut(aday, reddedilen)
@@ -2468,7 +2556,121 @@ def anla_en_iyi(adaylar, ayar):
         soru.red = hayir
         soru.metin = kalip
         return soru
-    return ilk
+    bilge_soru = _bilgeye_sor(adaylar, ayar, reddedilen)
+    return bilge_soru or ilk
+
+
+BILGE_BILDIR = None       # esselam.py doldurur: Bilge'ye danışılırken camda yazı göstermek için
+
+
+def _gunluk(satir):
+    try:
+        import esselam
+        esselam.gunluk(satir)
+    except Exception:
+        pass
+
+
+BILGE_ESIK = 0.72          # anlamca benzerlik bu kadar yüksekse "şunu mu demek istediniz?" diye sorulur
+                          # (Bilge-embedding-1B ile ölçüldü: doğru eşleşmeler 0,68–0,94; alakasızlar çoğunlukla <0,71)
+
+
+# Bilge için örnek cümleler: insanların doğal söyleyişi -> Esselam'ın bildiği komut. Bilge bunlara benzetince
+# karşılığındaki komut önerilir (yalnızca kelime benzerliğine kapılmasın diye).
+BILGE_ORNEKLERI = {
+    "ekranı aydınlat": "parlaklığı artır", "ekran çok karanlık": "parlaklığı artır",
+    "ekranı daha parlak yap": "parlaklığı artır", "ekran göremiyorum çok karanlık": "parlaklığı artır",
+    "ekranı karart": "parlaklığı azalt", "ekran gözümü alıyor": "parlaklığı azalt", "ekran çok parlak": "parlaklığı azalt",
+    "ortalık çok sessiz": "müziklerimi çal", "biraz müzik olsun": "müziklerimi çal",
+    "şarkı dinlemek istiyorum": "müziklerimi çal",
+    "kafam şişti": "sesi kıs", "çok gürültü var": "sesi kıs", "ses çok yüksek": "sesi kıs",
+    "hiçbir şey duyamıyorum": "sesi aç", "ses çok az": "sesi aç", "sesi duyulmuyor": "sesi aç",
+    "dışarısı soğuk mu": "hava nasıl", "yağmur var mı": "hava nasıl", "şemsiye alayım mı": "hava nasıl",
+    "üşür müyüm": "hava nasıl", "dışarıda hava nasıl": "hava nasıl",
+    "internette bir şey arayacağım": "google aç", "bir şey aramam lazım": "google aç",
+    "film izlemek istiyorum": "youtube aç", "video izleyelim": "youtube aç",
+    "e-postalarıma bak": "gmail aç", "mektuplarıma bak": "gmail aç",
+    "devlet işlerimi halledeceğim": "e-devlet aç",
+    "namaz kılacağım": "namaz vakitleri", "vakit girdi mi": "namaz vakitleri",
+    "kıbleye dönmek istiyorum": "kıble ne tarafta", "kıble ne yöne": "kıble ne tarafta",
+    "yazıları okuyamıyorum": "yazı boyutunu büyüt", "harfler çok ufak": "yazı boyutunu büyüt",
+    "oyun oynamak istiyorum": "oyunlara gir",
+    "biraz gülelim": "fıkra anlat", "beni güldür": "fıkra anlat",
+    "bana bir şey sor": "bilmece sor",
+    "dünyada neler oluyor": "haberleri oku", "ne haberler var": "haberleri oku",
+    "dolar ne oldu": "dolar kaç lira", "döviz ne durumda": "dolar kaç lira", "altın ne oldu": "altın ne kadar",
+    "bugün programım ne": "bugün ne işim var", "bugün ne yapacağım": "bugün ne işim var",
+    "internet gitti mi": "internet var mı", "internet çekmiyor": "internet var mı",
+    "bilgisayar ısındı mı": "bilgisayarın sıcaklığı kaç", "fan çok çalışıyor": "bilgisayarın sıcaklığı kaç",
+    "yer kaldı mı": "diskte ne kadar yer var", "disk doldu mu": "diskte ne kadar yer var",
+    "uykum geldi yatacağım": "iyi geceler",
+}
+
+
+def bilge_kalip_listesi():
+    """Bilge'ye tanıtılacak komutlar: aynı komutun söyleyiş çeşitleri ayıklanır (tanıtma süresi kısalsın)."""
+    try:
+        uygulamalar = {kucult(a) for a in uygulama_adlari()}
+    except Exception:
+        uygulamalar = set()
+    secilen = []
+    for k in _kalip_listesi():
+        if re.search(r"\b(dakika|saat) (içinde|sonra)\b", k) and k != "bilgisayarı on dakika sonra kapat":
+            continue
+        uyg = next((a for a in uygulamalar if k.startswith(a)), None)
+        if uyg and k not in (f"{uyg} aç", f"{uyg} kapat"):
+            continue
+        secilen.append(k)
+    return secilen + [o for o in BILGE_ORNEKLERI if o not in secilen]
+
+
+def _bilgeye_sor(adaylar, ayar, reddedilen):
+    """Esselam kendi kurallarıyla anlayamadığında (zorlanınca) Bilge'den anlamca en yakın komutu ister.
+    Bilge kurulu ve ayarlardan açık değilse hiçbir şey yapmaz. Her zaman "şunu mu dediniz?" diye sorar."""
+    try:
+        import bilge
+        if not bilge.acik(ayar):
+            return None
+        kaliplar = bilge_kalip_listesi()
+        if not bilge.komutlar_hazir_mi(kaliplar):
+            bilge.arka_planda_hazirla(kaliplar)      # ilk sefer: arka planda hazırlansın, bu sefer bekletme
+            return None
+        import ogrenme
+        for aday in adaylar:
+            m = sadelestir(aday)
+            if len(m.split()) < 2 or m in TEKRAR_YAP or m in NE_DEDIN:
+                continue                     # tek kelime ("evet", "hayır") Bilge'ye gitmesin
+            if BILGE_BILDIR:
+                BILGE_BILDIR()
+            yakinlar = bilge.en_yakin(m, kaliplar)
+            _gunluk(f"Bilge'ye danışıldı: {m!r} → " + ", ".join(f"{k} ({b:.2f})" for k, b in yakinlar))
+            for kalip, benzerlik in yakinlar:
+                kalip = BILGE_ORNEKLERI.get(kalip, kalip)      # örnek cümle ise karşılığı olan komut
+                if benzerlik < BILGE_ESIK or (m, kalip) in reddedilen:
+                    continue
+                cevap = anla_coklu(kalip, ayar)
+                if not anlasildi(cevap):
+                    continue
+                cevap.metin = kalip
+                if cevap.onay:
+                    return cevap
+                duyulanlar = list(adaylar)
+
+                def evet(c=cevap, k=kalip, d=duyulanlar):
+                    for x in d:
+                        ogrenme.ogren(x, k)
+                    return c
+
+                def hayir(k=kalip, d=duyulanlar):
+                    for x in d:
+                        ogrenme.reddet(x, k)
+                soru = Cevap(f"“{kalip}” mi demek istediniz? Evet ya da hayır deyin.", onay=evet)
+                soru.red = hayir
+                soru.metin = kalip
+                return soru
+    except Exception as hata:
+        print("Bilge'ye sorulamadı:", hata)
+    return None
 
 
 BAGLAC = r"\b(?:ve sonra|ondan sonra|sonra da|daha sonra|sonra|ardından|ayrıca|ve)\b"

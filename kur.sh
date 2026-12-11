@@ -12,7 +12,7 @@ echo "★ Esselam kuruluyor…"
 
 # 1) Program dosyaları
 mkdir -p "$UYG"
-cp "$KAYNAK"/{esselam.py,yildiz.py,ses.py,komutlar.py,ayarlar.py,ajanda.py,yetenekler.py,ogrenme.py,zamanli.py,simge_tasarim.py} "$UYG/"
+cp "$KAYNAK"/{esselam.py,yildiz.py,ses.py,komutlar.py,ayarlar.py,ajanda.py,yetenekler.py,ogrenme.py,zamanli.py,sohbet.py,bilge.py,bilge_sunucu.py,simge_tasarim.py} "$UYG/"
 
 cp "$KAYNAK/kaldir.sh" "$VERI/kaldir.sh" 2>/dev/null || true
 cp "$KAYNAK/simgeler/esselam-256.png" "$UYG/simge.png"
@@ -127,4 +127,4 @@ gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
 
 echo "★ Kurulum tamam. Uygulamalar menüsünden 'Esselam'ı açabilirsiniz."
-echo "  İlk açılışta Türkçe ses modelleri (yaklaşık 160 MB) bir kez indirilir; sonra internetsiz çalışır."
+echo "  İlk açılışta Türkçe ses modelleri (yaklaşık 290 MB) bir kez indirilir; sonra internetsiz çalışır."
