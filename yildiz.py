@@ -725,13 +725,13 @@ class YildizPencere(Gtk.Window):
         metin(cr, ayarlar.HAKKINDA, cx, cy - 12, 11, (*ALTIN, 1), genislik=250)
         metin(cr, "Ücretsiz • İnternetsiz çalışır • Pardus için",
               cx, cy + 42, 9.5, (1, 1, 1, 0.75), genislik=250)
-        try:
-            import bilge
-            if bilge.kurulu():
-                metin(cr, "Built with Bilge — bilge.gov.tr/license", cx, cy + 64, 8.5, (1, 1, 1, 0.6), genislik=250)
-        except Exception:
-            pass
-        metin(cr, "Geri dönmek için dokunun", cx, cy + 92, 9, (1, 1, 1, 0.55))
+        # Bilge lisansı (bilge-community-1.0, madde 2): Bilge'yi kullanabilen ürün bu notu "hakkında" sayfasında
+        # göstermeli. Bilge kurulu olmasa da Esselam onu kullanabildiği için her zaman gösterilir.
+        metin(cr, "Built with Bilge — bilge.gov.tr/license", cx, cy + 60, 8.5, (1, 1, 1, 0.6), genislik=250)
+        # veri kaynaklarının istediği atıflar (Open-Meteo: CC BY 4.0; ExchangeRate-API: atıf şartı)
+        metin(cr, "Hava: Open-Meteo.com • Kur: ExchangeRate-API", cx, cy + 75, 7.5, (1, 1, 1, 0.55),
+              genislik=260)
+        metin(cr, "Geri dönmek için dokunun", cx, cy + 98, 9, (1, 1, 1, 0.55))
 
     def _ciz_ayarlar(self, cr):
         cx, cy = self.cx, self.cy

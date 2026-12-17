@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 UYGULAMA_ADI = "Esselam"
-SURUM = "0.11.2"
+SURUM = "0.11.3"
 HAKKINDA = "Süleyman Şişman tarafından insanlık yararına Pardus için hazırlanmıştır."
 
 _veri = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
@@ -32,17 +32,16 @@ WHISPER_ADI = "ggml-small-q5_1.bin"
 ESKI_WHISPERLAR = ("ggml-base-q5_1.bin", "ggml-large-v3-turbo-q5_0.bin")
 WHISPER_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + WHISPER_ADI
 
-# Konuşma sesleri: iki erkek sesi (her biri ~63 MB; yalnızca seçilen ses indirilir).
+# Konuşma sesi: Piper'ın Türkçe erkek sesi "fahrettin" (~63 MB). Veri kümesi CC0; ses 2025 sonunda Piper'ın
+# kendi deposundan sahiplerinin isteğiyle kaldırıldı, bu yüzden bir yansısından indirilir (README → Lisans).
+# Eski "Eren" sesi kaldırıldı: dağıtıldığı yerde hiçbir lisans yok (kullanım izni verilmemiş).
 _HF = "https://huggingface.co"
 SES_SECENEKLERI = {
     "fahrettin": {"ad": "Fahrettin", "dosya": "fahrettin"},
-    "eren":      {"ad": "Eren",      "dosya": "eren"},
 }
 SES_DOSYALARI = {
     "fahrettin": (f"{_HF}/speaches-ai/piper-tr_TR-fahrettin-medium/resolve/main/model.onnx",
                   f"{_HF}/speaches-ai/piper-tr_TR-fahrettin-medium/resolve/main/config.json"),
-    "eren": (f"{_HF}/99eren99/piper-turkish-tts/resolve/main/model.onnx",
-             f"{_HF}/99eren99/piper-turkish-tts/resolve/main/config.json"),
 }
 
 # Yıldızın üç köşesindeki kısayol düğmeleri: Ayarlar → Kısayol tuşları ile değiştirilebilir.

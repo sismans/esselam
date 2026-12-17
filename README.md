@@ -224,7 +224,7 @@ simgesi yalnız ayar kaydedilirken o siteden bir kez indirilir) ya da kendi resi
 ### Ayarlar
 - Bilgisayar açılınca başla
 - Sesli cevap ver
-- **Ses**: iki erkek sesi var: **Fahrettin** (varsayılan) ve **Eren**. Dokununca diğer sese geçer ve örnek bir cümle okur. Eren ilk seçildiğinde yaklaşık 60 MB indirilir.
+- **Ses**: erkek sesi **Fahrettin**. Dokununca örnek bir cümle okur.
 - Hitap şekli
 - Kısayol tuşları
 
@@ -263,7 +263,50 @@ Bilgisayarda [Ollama](https://ollama.com) kuruluysa ve bir model indirilmişse, 
 
 ## Lisans
 Esselam, GNU Genel Kamu Lisansı sürüm 3 (GPL-3.0) ile yayımlanan özgür yazılımdır: kullanabilir, inceleyebilir,
-değiştirebilir ve paylaşabilirsiniz.
+değiştirebilir ve paylaşabilirsiniz. Lisans metni: [LICENSE](LICENSE).
 
-Kullanılan özgür yazılımlar: Vosk ve Türkçe Vosk modeli (Apache 2.0), whisper.cpp ve Whisper modeli (MIT),
-Piper (GPL), GTK, Cairo.
+### Bilge
+Built with Bilge — https://bilge.gov.tr/license
+(Bilge ile geliştirilmiştir.)
+
+- Bilge-embedding-1B, © 2026 TÜBİTAK BİLGEM; TÜBİTAK Bilge Topluluk Lisansı (bilge-community-1.0) ve
+  [kullanım koşulları](https://bilge.gov.tr/terms-of-use/) ile kullanılır. Esselam modeli kendisi dağıtmaz:
+  her kullanıcı lisansı Hugging Face'te kendisi kabul edip modeli kendi bilgisayarına indirir.
+- Bilge bir yapay zekâ modelidir, insan değildir. Önerileri yanlış, eksik ya da güncel olmayabilir; siyasi ve
+  tarihî konularda kesin bilgi sayılmaz, uzman görüşünün yerini tutmaz. Esselam'da Bilge yalnızca
+  "… mi demek istediniz?" diye komut önerir; siz "evet" demeden hiçbir şey yapılmaz.
+- Esselam bağımsız bir projedir; TÜBİTAK ya da TÜBİTAK BİLGEM tarafından onaylanmış, desteklenmiş veya
+  denetlenmiş değildir. "Bilge" adı yalnızca kullanılan modeli belirtmek için geçer.
+- Kullanım kısıtlamaları (yasa dışı, nefret söylemi, iftira, zararlı yazılım üretmeme vb.) lisansta yazılıdır.
+
+### Kullanılan özgür yazılımlar ve modeller
+| Parça | Lisans |
+|---|---|
+| Vosk ve Türkçe Vosk modeli (vosk-model-small-tr-0.3) | Apache 2.0 |
+| whisper.cpp, pywhispercpp ve Whisper modeli (OpenAI) | MIT |
+| Piper (piper-tts) ve içindeki espeak-ng | GPL-3.0 ya da üstü |
+| Konuşma sesi: Piper Türkçe sesi "fahrettin" (tr_TR-fahrettin-medium) | Veri kümesi CC0 (aşağıdaki nota bakın) |
+| ONNX Runtime | MIT |
+| GTK, Cairo, PyGObject | LGPL |
+| Bilge için: PyTorch | BSD-3-Clause |
+| Bilge için: transformers, sentence-transformers, huggingface_hub | Apache 2.0 |
+
+Bu parçalar Esselam'la birlikte dağıtılmaz; kurulumda ya da ilk açılışta kendi kaynaklarından indirilir.
+
+Ses hakkında not: "fahrettin" sesinin veri kümesi CC0 (kamu malı) lisanslıdır; ses, İngilizce "lessac" sesinden
+ince ayarla eğitilmiştir. Ses, 2025 sonunda Piper'ın kendi deposundan katkı verenlerin isteğiyle kaldırıldı;
+Esselam onu Hugging Face'teki bir yansısından ([speaches-ai](https://huggingface.co/speaches-ai/piper-tr_TR-fahrettin-medium))
+indirir.
+
+### İnternetten alınan bilgiler
+Bunlara yalnızca siz sorunca bağlanılır.
+
+- Hava durumu ve şehir konumu: [Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0; konum verisi GeoNames).
+  Ücretsiz kullanım yalnızca ticari olmayan amaçlar içindir; Esselam ücretsiz ve reklamsızdır.
+- Döviz kurları: [Rates By Exchange Rate API](https://www.exchangerate-api.com)
+- Kısa bilgiler: [Vikipedi](https://tr.wikipedia.org) (CC BY-SA 4.0); cevaplar "Vikipedi'ye göre" diye başlar.
+- Kelime anlamları: Türk Dil Kurumu Güncel Türkçe Sözlük ([sozluk.gov.tr](https://sozluk.gov.tr)), © Türk Dil Kurumu.
+- Altın fiyatları: [haremaltin.com](https://www.haremaltin.com) (bilgi amaçlıdır, yatırım tavsiyesi değildir).
+- Haber başlıkları: [TRT Haber](https://www.trthaber.com) manşet RSS akışı; haberlerin hakları TRT'ye aittir.
+- YouTube'da video seçmek: YouTube'un herkese açık arama sayfası; videolar tarayıcınızda YouTube'da açılır.
+- Namaz vakitleri internetsiz, Diyanet yöntemiyle bilgisayarda hesaplanır.

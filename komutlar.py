@@ -2372,7 +2372,7 @@ def yetenek_anla(m, k, ayar, hitap):
             tutan = sum(1 for a in onemli if any(benzer(a, b, 0.88) for b in metin_))
             return onemli and tutan / len(onemli) >= 0.6
         if bulunan and bulunan[1] and ilgili(*bulunan):
-            return _zayif(Cevap(bulunan[1]))
+            return _zayif(Cevap("Vikipedi'ye göre: " + bulunan[1]))
         tekil = re.sub(r"(lar|ler)(ı|i|ın|in|a|e)?\b", "", konu).strip()    # "termal diyotlar" -> "termal diyot"
         if tekil and tekil != konu:
             try:
@@ -2382,7 +2382,7 @@ def yetenek_anla(m, k, ayar, hitap):
             if bulunan and bulunan[1]:
                 konu_eski, konu = konu, tekil
                 if ilgili(*bulunan):
-                    return _zayif(Cevap(bulunan[1]))
+                    return _zayif(Cevap("Vikipedi'ye göre: " + bulunan[1]))
                 konu = konu_eski
         adres = "https://www.google.com/search?q=" + urllib.parse.quote(konu)
         c = Cevap(f"Vikipedi'de {konu} hakkında bir şey bulamadım{hitap}. İnternette aratayım mı? Evet ya da hayır "

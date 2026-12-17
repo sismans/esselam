@@ -56,8 +56,9 @@ if [ -d "$LIB" ]; then
     done
     # gereksiz parçaları at: başka dillerin sözlükleri, İbranice/Arapça ek modeller,
     # onnxruntime'ın geliştirici araçları ve Esselam'ın kullanmadığı yan paketler
+    # tr_dict ve en_dict kalır: Türkçe sözlük İngilizce kelimelerde en_dict'e geçer; o yoksa motor hata verir
     for f in "$LIB"/piper/espeak-ng-data/*_dict; do
-        [ "$(basename "$f")" = tr_dict ] || rm -f "$f"
+        case "$(basename "$f")" in tr_dict|en_dict) ;; *) rm -f "$f" ;; esac
     done
     rm -rf "$LIB/piper/hebrew" "$LIB/piper/tashkeel"/*.onnx "$LIB/piper/train" \
            "$LIB/onnxruntime/tools" "$LIB/onnxruntime/transformers" "$LIB/onnxruntime/quantization" \
@@ -65,6 +66,21 @@ if [ -d "$LIB" ]; then
            "$LIB"/websockets* "$LIB"/pathvalidate* "$LIB"/srt_tools "$LIB/google" "$LIB"/protobuf* \
            "$LIB"/flatbuffers* "$LIB/bin"
     find "$LIB" -name __pycache__ -prune -exec rm -rf {} +
+fi
+
+# Önceki sürümler İngilizce sözlüğü de siliyordu; eksikse yalnızca o dosyayı geri getir (~170 KB)
+SOZLUK="$LIB/piper/espeak-ng-data"
+if [ -d "$SOZLUK" ] && [ ! -f "$SOZLUK/en_dict" ]; then
+    SURUMP="$(PYTHONPATH="$LIB" python3 -c 'import importlib.metadata as m; print(m.version("piper-tts"))' 2>/dev/null || true)"
+    if [ -n "$SURUMP" ]; then
+        GECICI2="$(mktemp -d)"
+        if python3 -m pip download -q --no-deps "piper-tts==$SURUMP" -d "$GECICI2" >/dev/null 2>&1; then
+            python3 -I -c 'import sys,zipfile,glob
+z=zipfile.ZipFile(glob.glob(sys.argv[1]+"/*.whl")[0])
+open(sys.argv[2],"wb").write(z.read("piper/espeak-ng-data/en_dict"))' "$GECICI2" "$SOZLUK/en_dict" 2>/dev/null || true
+        fi
+        rm -rf "$GECICI2"
+    fi
 fi
 
 # 3) Başlatıcı

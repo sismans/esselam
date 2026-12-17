@@ -1110,8 +1110,16 @@ def calistir():
                 kur.connect("clicked", kur_tik)
                 giris.connect("activate", kur_tik)
 
+            # Bilge kullanım koşulları (madde 9) ve lisansı (madde 2-3): kullanıcıya bildirilmesi gerekenler
+            kutu.add(yazi("Bilge bir yapay zekâ modelidir, insan değildir. Önerileri yanlış, eksik ya da güncel olmayabilir; "
+                          "siyasi ve tarihî konularda kesin bilgi sayılmaz, uzman görüşünün yerini tutmaz. Esselam bağımsız "
+                          "bir projedir; TÜBİTAK ya da TÜBİTAK BİLGEM tarafından onaylanmış veya desteklenmiş değildir. "
+                          "Kullanım kısıtlamaları lisansta ve kullanım koşullarında yazılıdır."))
             bag = Gtk.LinkButton(uri=bilge.LISANS, label="Built with Bilge — bilge.gov.tr/license", halign=Gtk.Align.START)
             kutu.add(bag)
+            kosul = Gtk.LinkButton(uri=bilge.KOSULLAR, label="Kullanım koşulları — bilge.gov.tr/terms-of-use",
+                                   halign=Gtk.Align.START)
+            kutu.add(kosul)
             d.show_all()
             d.run()
             d.destroy()

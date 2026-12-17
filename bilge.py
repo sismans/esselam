@@ -28,6 +28,7 @@ SAYFA = "https://huggingface.co/BILGEM-AI/Bilge-embedding-1B"
 HESAP_SAYFASI = "https://huggingface.co/join"
 ANAHTAR_SAYFASI = "https://huggingface.co/settings/tokens/new?tokenType=read"
 LISANS = "https://bilge.gov.tr/license"
+KOSULLAR = "https://bilge.gov.tr/terms-of-use/"
 MODEL_BOYUTU = 2_560_000_000          # yaklaşık; ilerleme çubuğu için
 
 KLASOR = ayarlar.VERI / "bilge"

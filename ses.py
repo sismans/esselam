@@ -6,6 +6,8 @@ Asistan yalnızca "Esselam" sözüyle başlayan cümlelere tepki verir:
 Esselam denmeyen konuşmalar hiçbir yere gönderilmez, ekrana da yazılmaz; yok sayılır.
 """
 import json
+import os
+import unicodedata
 import queue
 import re
 import subprocess
@@ -286,6 +288,25 @@ def whisper_temizle(metin, uyandirma=True):
     metin = re.sub(r"(\d+),5\b", r"\1 buçuk", metin)          # "1,5 saat" -> "1 buçuk saat"
     metin = re.sub(r"[\[(][^\])]*[\])]", " ", metin)             # "[Müzik]" gibi notlar
     return re.sub(r"\s+", " ", metin).strip(" .,!?")
+
+
+def _latin_mi(ch):
+    if ch.isascii() or not ch.isalpha():
+        return True
+    try:
+        return unicodedata.name(ch).startswith("LATIN")
+    except ValueError:
+        return False
+
+
+def turkce_okunur(metin):
+    """Konuşma motoruna yalnızca Latin harfli yazı gider: Japonca, Rusça, Arapça gibi başka alfabelerdeki
+    kısımlar atlanır (motor onlarla karşılaşınca çöküp Esselam'ı kapatıyordu). Latin harfli yabancı
+    kelimeler Türkçe gibi okunur."""
+    metin = "".join(ch if _latin_mi(ch) else " " for ch in metin)
+    metin = re.sub(r"\(\s*\)|\[\s*\]|「\s*」", " ", metin)
+    metin = re.sub(r"[ \t]+", " ", metin).strip()
+    return metin if re.search(r"\w", metin) else ""
 
 
 def whisper_temiz_mi(metin, model, esik=0.5):
@@ -661,10 +682,20 @@ class Konusucu:
             return self._ses
 
     @staticmethod
-    def _parcala(metin, en_az=70):
+    def _parcala(metin, en_az=70, en_cok=260):
         """Uzun metni cümle gruplarına böler: ilk cümle çabuk başlar, aralardaki kısa sessizlikte
-        kullanıcının "sus" demesi duyulabilir."""
-        cumleler = [c for c in re.split(r"(?<=[.!?…])\s+", metin.strip()) if c]
+        kullanıcının "sus" demesi duyulabilir. Satır sonları da cümle sonu sayılır; noktasız çok uzun
+        cümleler virgülden bölünür."""
+        cumleler = []
+        for c in re.split(r"(?<=[.!?…:;])\s+|\n+", metin.strip()):
+            c = c.strip()
+            while len(c) > en_cok:
+                kes = max(c.rfind(", ", 0, en_cok), c.rfind(" ", 0, en_cok))
+                kes = kes if kes > en_cok // 3 else en_cok
+                cumleler.append(c[:kes + 1].strip())
+                c = c[kes + 1:].strip()
+            if c:
+                cumleler.append(c)
         parcalar, birikim = [], ""
         for c in cumleler:
             birikim = f"{birikim} {c}".strip()
@@ -683,15 +714,34 @@ class Konusucu:
         if ses:
             from piper import SynthesisConfig
             ayar = SynthesisConfig(noise_scale=0.55, noise_w_scale=0.7)
-            for parca in self._parcala(metin):
-                if self._sus.is_set():
-                    return
-                with tempfile.NamedTemporaryFile(suffix=".wav") as dosya:
-                    with wave.open(dosya.name, "wb") as wav:
-                        ses.synthesize_wav(parca, wav, syn_config=ayar)
-                    if self._sus.is_set():             # hazırlanırken "sus" dendi
-                        return
-                    calar = ayarlar.calar_komutu(dosya.name)
+            parcalar = [p for p in (turkce_okunur(x) for x in self._parcala(metin)) if p]
+            # bir parça çalınırken sonraki hazırlanır: cümle aralarında bekleme olmaz
+            hazir = queue.Queue(maxsize=2)
+
+            def hazirla():
+                for parca in parcalar:
+                    if self._sus.is_set():
+                        break
+                    dosya = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+                    dosya.close()
+                    try:
+                        with wave.open(dosya.name, "wb") as wav:
+                            ses.synthesize_wav(parca, wav, syn_config=ayar)
+                    except Exception as hata:
+                        _gunluk(f"seslendirilemedi: {hata!r}")
+                        os.unlink(dosya.name)
+                        continue
+                    hazir.put(dosya.name)
+                hazir.put(None)
+            threading.Thread(target=hazirla, daemon=True).start()
+            while True:
+                yol = hazir.get()
+                if yol is None:
+                    break
+                try:
+                    if self._sus.is_set():                 # "sus" dendi: kalanları atla
+                        continue
+                    calar = ayarlar.calar_komutu(yol)
                     if calar:
                         try:
                             self._calar = subprocess.Popen(calar, stderr=subprocess.DEVNULL)
@@ -700,5 +750,7 @@ class Konusucu:
                             print("Ses çalınamadı:", hata)
                             _gunluk(f"ses çalınamadı: {hata!r}")
                         self._calar = None
+                finally:
+                    os.unlink(yol)
             return
         subprocess.run(["spd-say", "-l", "tr", "-w", metin], stderr=subprocess.DEVNULL)

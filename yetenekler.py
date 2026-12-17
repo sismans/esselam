@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-KIMLIK = "Esselam/0.5"
+KIMLIK = "Esselam/0.11 (+https://github.com/sismans/esselam)"   # Vikimedya kuralı: tanıtıcı kimlik ve iletişim
 
 
 def _getir(url, zaman_asimi=6):
@@ -696,7 +696,7 @@ def site_simgesi(adres, zaman_asimi=6):
     hedef = klasor / (re.sub(r"[^\w.-]", "_", parca.netloc) + ".png")
 
     def getir(url):
-        istek = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Esselam"})
+        istek = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) " + KIMLIK})
         with urllib.request.urlopen(istek, timeout=zaman_asimi) as yanit:
             return yanit.geturl(), yanit.read(2_000_000)
 
@@ -1024,7 +1024,7 @@ def pano_yazisi():
     return _pencere_cagir("Pano")
 
 
-def okunacak(metin, sinir=1200):
+def okunacak(metin, sinir=8000):
     """Uzun yazıyı sesli okunabilir boya indirir (cümle sınırından keser)."""
     metin = re.sub(r"\s+", " ", metin or "").strip()
     if len(metin) <= sinir:
@@ -1102,7 +1102,7 @@ def birim_cevir(kelimeler):
 def tdk_anlam(kelime):
     """TDK Güncel Türkçe Sözlük'ten ilk iki anlam. Bulunamazsa None; bağlantı yoksa OSError."""
     adres = "https://sozluk.gov.tr/gts?ara=" + urllib.parse.quote(kelime)
-    istek = urllib.request.Request(adres, headers={"User-Agent": "Mozilla/5.0 Esselam"})
+    istek = urllib.request.Request(adres, headers={"User-Agent": "Mozilla/5.0 " + KIMLIK})
     with urllib.request.urlopen(istek, timeout=8) as y:
         veri = json.load(y)
     if not isinstance(veri, list) or not veri:
@@ -1118,7 +1118,7 @@ def haber_basliklari(adet=5):
     """TRT Haber manşetleri. Bağlantı yoksa OSError."""
     import html
     istek = urllib.request.Request("https://www.trthaber.com/manset_articles.rss",
-                                   headers={"User-Agent": "Mozilla/5.0 Esselam"})
+                                   headers={"User-Agent": "Mozilla/5.0 " + KIMLIK})
     with urllib.request.urlopen(istek, timeout=8) as y:
         xml = y.read().decode("utf-8", "replace")
     basliklar = [html.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", b)).strip()
